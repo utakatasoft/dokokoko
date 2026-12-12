@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>どこココ？ふたりでストリートビュー</title>
+<meta name="description" content="Googleストリートビューで遊ぶ、ふたり用の場所当てゲーム。対戦・協力モード。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff8ec,#10202b);--ink:light-dark(#1d2a33,#f4efe4);--sub:light-dark(#5b6770,#a9b6bf);
+--acc:#ff5a36;--acc2:#1e6fd9;--card:light-dark(#ffffff,#18303f);--line:light-dark(#e7dcc7,#2a4657)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;min-height:46px;padding:10px 16px;font-weight:800;background:var(--card);box-shadow:0 0 0 2px var(--line) inset}
+button.main{background:var(--acc);color:#fff;box-shadow:none}
+button.blue{background:var(--acc2);color:#fff;box-shadow:none}
+button.small{min-height:38px;padding:6px 12px;font-size:14px}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+input{font-size:17px;min-height:48px;border-radius:14px;border:2px solid var(--line);background:var(--card);padding:8px 14px;width:100%}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.screen.on{display:flex}
+.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.wrap{width:100%;max-width:520px;margin:0 auto;padding:18px 16px 28px}
+h1{font-size:42px;line-height:1.05;margin:8px 0 6px;font-weight:800}
+h1 b{color:var(--acc)}
+h2{font-size:21px;margin:0 0 10px}
+.lead{color:var(--sub);margin:0 0 16px}
+.hero{height:150px;border-radius:24px;margin:4px 0 16px;background:
+ radial-gradient(circle at 20% 120%,#ffd36e 0 22%,transparent 23%),
+ linear-gradient(180deg,#7cc8f0 0 55%,#9bd27a 55% 70%,#6b7b86 70% 100%);position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;left:46%;bottom:0;width:8%;height:30%;background:repeating-linear-gradient(180deg,#fff 0 8px,transparent 8px 18px)}
+.hero .pin{position:absolute;left:62%;top:22%;width:40px;height:40px}
+.card{background:var(--card);border-radius:20px;padding:16px;box-shadow:0 0 0 2px var(--line) inset;margin-bottom:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 0}
+.lbl{font-size:14px;color:var(--sub);margin:0 0 6px;font-weight:800}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{flex:1 1 auto;min-height:44px;padding:8px 12px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);box-shadow:none}
+.sw{display:flex;gap:10px}
+.sw button{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--ink)}
+.note{font-size:14px;color:var(--sub);margin:8px 0 0}
+.ok{color:#18a058;font-weight:800}
+.ng{color:#d23b1f;font-weight:800}
+.code{font-size:56px;font-weight:800;letter-spacing:.18em;text-align:center;margin:4px 0;color:var(--acc)}
+.plist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.plist li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--bg);font-weight:800}
+.dot{width:16px;height:16px;border-radius:50%;flex:none}
+.you{font-size:12px;color:var(--sub);font-weight:500}
+/* game */
+.top{display:flex;align-items:center;gap:8px;padding:8px 10px;font-weight:800;font-size:15px;background:var(--card);box-shadow:0 2px 0 var(--line);z-index:5}
+.top .grow{flex:1}
+.pill{padding:4px 10px;border-radius:999px;background:var(--bg);white-space:nowrap}
+.pill.t{background:var(--acc);color:#fff}
+.stage{flex:1;display:flex;flex-direction:column;min-height:0}
+.svbox{position:relative;flex:58 1 0;min-height:0;background:#222}
+#pano{position:absolute;inset:0}
+.mapbox{position:relative;flex:42 1 0;min-height:0;border-top:3px solid var(--card)}
+.stage.big .svbox{flex:30 1 0}.stage.big .mapbox{flex:70 1 0}
+.stage.rev .svbox{display:none}
+#map{position:absolute;inset:0;background:#aad3df}
+.svtools{position:absolute;left:10px;bottom:10px;z-index:5;display:flex;gap:8px}
+.svtools button{background:rgba(0,0,0,.62);color:#fff;box-shadow:none}
+.maptools{position:absolute;left:10px;top:10px;z-index:5;display:flex;gap:8px}
+.bar{position:absolute;left:10px;right:64px;bottom:14px;display:flex;z-index:6}
+.bar .main{flex:1;font-size:18px;min-height:54px;box-shadow:0 6px 16px rgba(0,0,0,.28)}
+.waitmsg{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:var(--card);padding:6px 12px;border-radius:999px;font-weight:800;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.2);white-space:nowrap;display:none}
+.stamps{position:absolute;right:10px;top:10px;z-index:5;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.stamps .list{display:none;flex-direction:column;gap:6px;align-items:flex-end}.stamps.open .list{display:flex}
+.stamps button{min-height:34px;padding:4px 10px;font-size:13px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;box-shadow:none}
+.bubble{position:absolute;left:10px;top:10px;z-index:7;display:grid;gap:6px;pointer-events:none}
+.bubble div{background:var(--card);color:var(--ink);border-radius:14px;padding:6px 12px;font-weight:800;box-shadow:0 3px 12px rgba(0,0,0,.25);animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--card);border-radius:22px 22px 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.2);display:none;max-height:60%;overflow-y:auto}
+.sheet.on{display:block}
+.res{display:grid;gap:8px;margin:8px 0 10px}
+.res .r{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-weight:800}
+.res .km{color:var(--sub);font-weight:500;font-size:14px}
+.res .pts{font-size:22px}
+.meter{height:8px;border-radius:8px;background:var(--bg);overflow:hidden;grid-column:1/-1}
+.meter i{display:block;height:100%;border-radius:8px}
+.place{font-size:19px;font-weight:800;margin:0}
+.big{font-size:42px;font-weight:800;line-height:1.05;margin:4px 0 8px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+th{color:var(--sub);font-size:13px}
+.loading{position:absolute;inset:0;display:none;place-items:center;background:rgba(16,32,43,.86);color:#fff;font-weight:800;z-index:9;text-align:center;padding:20px}
+.loading.on{display:grid}
+@media (orientation:landscape) and (min-width:760px){.stage{flex-direction:row}.mapbox{border-top:0;border-left:3px solid var(--card)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+
+<section id="home" class="screen on scroll">
+ <div class="wrap">
+  <h1>どこ<b>ココ</b>？</h1>
+  <p class="lead">ストリートビューで世界のどこかに飛ばされるよ。景色をヒントに、地図にピンを置こう。ふたりで対戦も協力もできる。</p>
+  <div class="hero" aria-hidden="true"><svg class="pin" viewBox="0 0 40 40"><path d="M20 2c-7 0-12 5-12 12 0 9 12 24 12 24s12-15 12-24c0-7-5-12-12-12z" fill="#ff5a36" stroke="#fff" stroke-width="3"/><circle cx="20" cy="14" r="4.5" fill="#fff"/></svg></div>
+
+  <div class="card" id="keyCard">
+   <h2>Googleマップのキー</h2>
+   <p class="note" id="keyState" style="margin:0 0 8px"></p>
+   <div id="keyForm"><div class="row"><input id="keyIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza… で始まるキーを貼りつけ" style="flex:3"><button class="blue" id="bKey" style="flex:1">保存</button></div>
+   <p class="note">キーはこのスマホの中だけに保存されるよ。招待リンクにはキーが入るから、相手は貼らなくてOK。</p></div>
+   <button class="small" id="bKeyEdit" hidden>キーを変える</button>
+  </div>
+
+  <div class="card">
+   <p class="lbl">なまえ</p>
+   <input id="nm" maxlength="12" autocomplete="nickname" placeholder="例：きむと">
+   <p class="lbl" style="margin-top:12px">ピンの色</p>
+   <div class="sw" id="sw"></div>
+  </div>
+  <div class="card">
+   <h2>ふたりで遊ぶ</h2>
+   <button class="main" id="bCreate" style="width:100%">部屋をつくる</button>
+   <p class="lbl" style="margin-top:14px">コードで入る</p>
+   <div class="row"><input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="4文字のコード" style="flex:2"><button class="blue" id="bJoin">入る</button></div>
+   <p class="note" id="homeNote"></p>
+  </div>
+  <div class="card">
+   <h2>ひとりで練習</h2>
+   <button id="bSolo" style="width:100%">ひとりで5ラウンド（世界）</button>
+  </div>
+ </div>
+</section>
+
+<section id="lobby" class="screen scroll">
+ <div class="wrap">
+  <button class="small" id="bLeave1">← もどる</button>
+  <div class="card" style="margin-top:12px;text-align:center">
+   <p class="lbl">部屋のコード</p>
+   <div class="code" id="codeShow">----</div>
+   <div class="row"><button class="main" id="bInvite">招待リンクをコピー</button></div>
+   <p class="note" id="inviteNote">リンクをLINEなどで相手に送ってね。開くだけでこの部屋に入れるよ（キー入りなので、ふたりの間だけで）。</p>
+  </div>
+  <div class="card">
+   <h2>メンバー</h2>
+   <ul class="plist" id="plist"></ul>
+   <p class="note" id="netNote"></p>
+  </div>
+  <div class="card" id="setCard">
+   <p class="lbl">モード</p>
+   <div class="chips" id="cMode"><button data-v="vs">対戦</button><button data-v="coop">協力</button></div>
+   <p class="note" id="modeHelp"></p>
+   <p class="lbl" style="margin-top:12px">場所</p>
+   <div class="chips" id="cRegion"><button data-v="world">世界</button><button data-v="japan">日本だけ</button></div>
+   <p class="lbl" style="margin-top:12px">ストリートビューの移動</p>
+   <div class="chips" id="cMove"><button data-v="move">歩ける</button><button data-v="nomove">その場だけ</button></div>
+   <p class="lbl" style="margin-top:12px">ラウンド数</p>
+   <div class="chips" id="cRounds"><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div>
+   <p class="lbl" style="margin-top:12px">制限時間</p>
+   <div class="chips" id="cTimer"><button data-v="0">なし</button><button data-v="90">90秒</button><button data-v="180">3分</button></div>
+  </div>
+  <button class="main" id="bStart" style="width:100%;font-size:19px;min-height:56px">スタート</button>
+  <p class="note" id="lobbyNote" style="text-align:center"></p>
+ </div>
+</section>
+
+<section id="game" class="screen">
+ <div class="top"><span class="pill" id="gRound">1/5</span><span class="pill" id="gMode">対戦</span><span class="grow"></span><span class="pill t" id="gTimer" hidden></span><span class="pill" id="gScore">0点</span></div>
+ <div class="stage" id="stage">
+  <div class="svbox">
+   <div id="pano"></div>
+   <div class="svtools"><button class="small" id="bBack">スタート地点へ</button></div>
+   <div class="stamps" id="stamps"></div>
+   <div class="bubble" id="bubble"></div>
+  </div>
+  <div class="mapbox">
+   <div id="map"></div>
+   <div class="maptools"><button class="small" id="bBig">地図を広げる</button></div>
+   <div class="waitmsg" id="waitmsg"></div>
+   <div class="bar"><button class="main" id="bGuess" disabled>地図をタップしてピンを置こう</button></div>
+   <div class="sheet" id="sheet"></div>
+  </div>
+  <div class="loading" id="loading">場所をさがしてるよ…</div>
+ </div>
+</section>
+
+<section id="final" class="screen scroll"><div class="wrap" id="finalBody"></div></section>
+
+<script src="mqtt.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const COLORS=['#ff5a36','#1e6fd9','#18a058','#a24bd6','#f2a900'];
+const STAMPS=['いいね！','えっ!?','むずい…','わかった！','おしい！'];
+const CODE_CH='ABCDEFGHJKLMNPQRSTUVWXYZ';
+const BROKERS=window.__BROKERS||['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
+const TOPIC='dokokoko-utk/v1/';
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const sstore={get(k){try{return JSON.parse(sessionStorage.getItem(k))}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clampName=s=>[...String(s||'')].filter(c=>{const n=c.codePointAt(0);return !(n<32||(n>=127&&n<=159)||(n>=0x200b&&n<=0x200f)||(n>=0x2028&&n<=0x202e)||(n>=0x2060&&n<=0x206f)||n===0xfeff)}).join('').trim().slice(0,12);
+const toRad=d=>d*Math.PI/180;
+function km(a,b){const R=6371,dl=toRad(b.lat-a.lat),dn=toRad(b.lng-a.lng);const h=Math.sin(dl/2)**2+Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(h)))}
+const fmtKm=d=>d==null?'時間切れ':d<1?Math.round(d*1000)+' m':d<100?d.toFixed(1)+' km':Math.round(d).toLocaleString()+' km';
+const okCol=c=>/^#[0-9a-f]{6}$/i.test(c||'')?c:'#888888';
+const rid=n=>{let s='';const a=new Uint8Array(n);crypto.getRandomValues(a);for(const x of a)s+='abcdefghijkmnpqrstuvwxyz23456789'[x%32];return s};
+
+/* ---------- regions (lat1,lat2,lng1,lng2,weight) ---------- */
+const WORLD=[
+ [31,45,130,145,9],[33,38.5,126,129.5,3],[22,25.3,120,121.9,2],[6,20,98,105,3],[1.3,6.7,100,104,2],[-8.8,-5.8,105,115,3],[5,18.5,119.5,126,2],[8,30,72,88,3],[-38,-12,115,153,6],[-46,-35,167,178,2],
+ [30,48,-123,-75,12],[25,31,-100,-81,3],[43,53,-125,-63,4],[16,28,-108,-88,4],[-30,-3,-55,-35,6],[-40,-23,-70,-56,3],[-42,-18,-73,-70,2],[2,11,-77,-73,2],[-16,-5,-80,-72,1],[9,11,-85,-83,1],
+ [50,58,-6,1.7,4],[51.6,55,-10,-6,1],[43,50,-1.5,7.5,5],[37,43.5,-9,3,4],[37,45.5,8,16,4],[47.5,54.5,6,14.5,4],[50,54.5,15,23.5,3],[56,63.5,5,18,3],[60,66,22,29,2],[54,58,21,28,2],
+ [52,58,30,50,4],[36.5,41,27,40,3],[45,48.5,16,27,2],[38,41,20,25,2],[-34,-25,18,31,4],[-4.5,1,34,39,1],[5,10,-2,1,1],[31,35,-8,-2,1],[42,49,66,80,1],[46,51,87,107,1],[3,5,8.5,11.5,0.5],[63,66,-22,-14,0.5]
+];
+const JAPAN=[
+ [41.5,45,140,145.5,3],[37.5,41.3,139.7,141.8,3],[35,37.5,138.2,140.9,6],[34.3,36.8,135,138.3,5],[33.6,35.5,131,135,3],[32.8,34.3,132.5,134.7,2],[31,34,129.6,131.8,3],[26,26.9,127.6,128.3,0.6]
+];
+
+/* ---------- state ---------- */
+const me={nm:store.get('dk.nm',''),col:store.get('dk.col',COLORS[0])};
+let KEY=store.get('dk.key','');
+let T=null,myCode=null,isHost=false,G=null;
+let guess=null,locked=false,curKey='',revealKey='';
+const hist={};const lastStampSeen={};
+let timerInt=null,roundStartLocal=0,generating=false;
+let gReady=null,map=null,pano=null,svc=null,myMarker=null,otherMarkers=[],revealObjs=[];
+
+/* ---------- URL: ?room=ABCD#k=KEY ---------- */
+(function readUrl(){
+  const h=new URLSearchParams(location.hash.slice(1));const k=h.get('k');
+  if(k&&/^[A-Za-z0-9_\-]{20,80}$/.test(k)){KEY=k;store.set('dk.key',k)}
+  const q=new URLSearchParams(location.search);const r=(q.get('room')||'').toUpperCase().replace(/[^A-Z]/g,'');
+  if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+  if(r.length===4)$('code').value=r;
+})();
+
+/* ---------- home ---------- */
+function renderKey(){
+  const has=!!KEY;
+  $('keyState').innerHTML=has?'<span class="ok">キーは設定済み</span>':'まだキーがないよ。Google Cloudで作ったキーを貼るか、相手から招待リンクをもらって開いてね。';
+  $('keyForm').hidden=has;$('bKeyEdit').hidden=!has;
+  for(const id of ['bCreate','bJoin','bSolo'])$(id).disabled=!has;
+}
+$('bKey').onclick=()=>{const v=$('keyIn').value.trim();if(!/^[A-Za-z0-9_\-]{20,80}$/.test(v)){$('keyState').innerHTML='<span class="ng">キーの形がちがうみたい。もう一度コピーしてみてね</span>';return}KEY=v;store.set('dk.key',v);$('keyIn').value='';gReady=null;renderKey()};
+$('bKeyEdit').onclick=()=>{$('keyForm').hidden=false;$('bKeyEdit').hidden=true};
+$('nm').value=me.nm;
+$('nm').addEventListener('input',()=>{me.nm=clampName($('nm').value);store.set('dk.nm',me.nm);T&&T.setP({nm:me.nm})});
+$('sw').innerHTML=COLORS.map(c=>`<button aria-label="ピンの色" data-c="${c}" style="background:${c}" aria-pressed="${c===me.col}"></button>`).join('');
+$('sw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;me.col=b.dataset.c;store.set('dk.col',me.col);[...$('sw').children].forEach(x=>x.setAttribute('aria-pressed',String(x===b)));T&&T.setP({col:me.col})});
+$('code').addEventListener('input',()=>{const v=$('code').value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,4);if(v!==$('code').value)$('code').value=v});
+function needName(){if(!me.nm){me.nm='プレイヤー'+(1+Math.floor(Math.random()*90));$('nm').value=me.nm;store.set('dk.nm',me.nm)}}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+renderKey();
+
+/* ---------- Google Maps ---------- */
+function loadGoogle(){
+  if(gReady)return gReady;
+  gReady=new Promise((res,rej)=>{
+    if(window.google&&google.maps&&google.maps.StreetViewPanorama)return res();
+    window.__dkInit=()=>res();
+    window.gm_authFailure=()=>{keyBroken()};
+    const s=document.createElement('script');
+    s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(KEY)+'&v=weekly&language=ja&region=JP&callback=__dkInit';
+    s.async=true;s.onerror=()=>{gReady=null;rej(new Error('load'))};document.head.appendChild(s);
+  });
+  return gReady;
+}
+function keyBroken(){
+  $('loading').innerHTML='Googleマップのキーがうまく使えなかったよ。<br>キーの制限に、このページのアドレスが入っているか確認してね。<br><br><button id="bKeyBack">ホームにもどる</button>';
+  $('loading').classList.add('on');const b=$('bKeyBack');if(b)b.onclick=()=>{$('loading').classList.remove('on');leaveAll()};
+  store.set('dk.keyErr',Date.now());
+}
+function ensureMaps(){
+  if(map)return;
+  map=new google.maps.Map($('map'),{center:{lat:30,lng:135},zoom:1,minZoom:1,disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',clickableIcons:false,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,keyboardShortcuts:false});
+  pano=new google.maps.StreetViewPanorama($('pano'),{addressControl:false,showRoadLabels:false,fullscreenControl:false,motionTracking:false,motionTrackingControl:false,enableCloseButton:false,zoomControl:false,panControl:false,linksControl:true,clickToGo:true});
+  svc=new google.maps.StreetViewService();
+  map.addListener('click',e=>{
+    if(locked||!G||G.ph!=='play')return;
+    guess={lat:+e.latLng.lat().toFixed(4),lng:+e.latLng.lng().toFixed(4)};
+    drawMine();T.setP({g:{gid:G.gid,r:G.r,lat:guess.lat,lng:guess.lng,lk:false}});
+  });
+}
+function pinSym(col,scale){return {path:'M0-30c-6.6 0-12 5-12 11.6C-12-9.2 0 0 0 0S12-9.2 12-18.4C12-25 6.6-30 0-30z',fillColor:col,fillOpacity:1,strokeColor:'#fff',strokeWeight:2.5,scale:scale||1,labelOrigin:{x:0,y:-38}}}
+function mkMarker(pos,col,label){return new google.maps.Marker({map,position:pos,icon:pinSym(col),label:label?{text:label,fontWeight:'800',fontSize:'12px',color:'#111'}:null,clickable:false})}
+function drawMine(){
+  if(myMarker){myMarker.setMap(null);myMarker=null}
+  if(guess)myMarker=mkMarker(guess,me.col,G&&G.mode==='coop'?me.nm:'');
+  $('bGuess').disabled=!guess;$('bGuess').textContent=guess?'ここにする！':'地図をタップしてピンを置こう';
+}
+function clearOthers(){otherMarkers.forEach(m=>m.setMap(null));otherMarkers=[]}
+function clearReveal(){revealObjs.forEach(m=>m.setMap(null));revealObjs=[]}
+
+async function findPano(region){
+  const boxes=region==='japan'?JAPAN:WORLD;const tot=boxes.reduce((s,b)=>s+b[4],0);
+  for(let i=0;i<40;i++){
+    let x=Math.random()*tot,b=boxes[0];for(const bb of boxes){x-=bb[4];if(x<=0){b=bb;break}}
+    const lat=b[0]+Math.random()*(b[1]-b[0]),lng=b[2]+Math.random()*(b[3]-b[2]);
+    try{
+      const req={location:{lat,lng},radius:region==='japan'?20000:60000,preference:google.maps.StreetViewPreference?google.maps.StreetViewPreference.NEAREST:'nearest'};
+      if(google.maps.StreetViewSource&&google.maps.StreetViewSource.GOOGLE)req.sources=[google.maps.StreetViewSource.GOOGLE];else req.source='outdoor';
+      const r=await svc.getPanorama(req);const loc=r&&r.data&&r.data.location;
+      if(loc&&loc.pano&&loc.latLng)return {p:loc.pano,lat:+loc.latLng.lat().toFixed(5),lng:+loc.latLng.lng().toFixed(5),h:Math.floor(Math.random()*360)};
+    }catch(e){}
+  }
+  return null;
+}
+
+/* ---------- transport (MQTT) ---------- */
+function soloTransport(){
+  let p={};const fns=[];
+  return {kind:'solo',pid:'me',setP(patch){Object.assign(p,patch);for(const k in patch)if(patch[k]===null)delete p[k];fns.forEach(f=>f())},peers(){return [{id:'me',me:true,p}]},on(f){fns.push(f)},leave(){},broker:''};
+}
+function mqttTransport(code){
+  return new Promise((resolve)=>{
+    const pid=rid(10),base=TOPIC+code+'/',fns=[],others={};let p={app:'dk1'},client=null,bi=0,pubT=null,hb=null,done=false;
+    const fire=()=>fns.forEach(f=>f());
+    const tr={kind:'room',pid,broker:'',
+      setP(patch){Object.assign(p,patch);for(const k in patch)if(patch[k]===null)delete p[k];clearTimeout(pubT);pubT=setTimeout(pub,120);fire()},
+      peers(){const now=Date.now();const out=[{id:pid,me:true,p}];for(const id in others){const o=others[id];if(now-o.at<40000)out.push({id,me:false,p:o.p})}return out},
+      on(f){fns.push(f)},
+      leave(){clearInterval(hb);if(client){try{client.publish(base+'p/'+pid,'',{retain:true,qos:1},()=>client.end(true))}catch(e){}setTimeout(()=>{try{client.end(true)}catch(e){}},800)}},
+      connected(){return !!(client&&client.connected)}};
+    function pub(){if(client&&client.connected)client.publish(base+'p/'+pid,JSON.stringify(Object.assign({},p,{ts:Date.now()})),{retain:true,qos:1})}
+    function connect(){
+      const url=BROKERS[bi];tr.broker=url.replace(/^wss?:\/\//,'').split(/[:/]/)[0];
+      client=mqtt.connect(url,{clientId:'dk_'+pid,clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:7000,will:{topic:base+'p/'+pid,payload:'',retain:true,qos:1}});
+      const failT=setTimeout(()=>{if(!client.connected&&bi<BROKERS.length-1){client.end(true);bi++;connect()}},8000);
+      client.on('connect',()=>{clearTimeout(failT);client.subscribe(base+'p/+',{qos:1});pub();if(!done){done=true;resolve(tr)}fire()});
+      client.on('message',(t,msg,pk)=>{
+        const id=t.slice((base+'p/').length);if(!id||id===pid)return;
+        const s=msg.toString();if(!s){delete others[id];fire();return}
+        try{const o=JSON.parse(s);if(!o||o.app!=='dk1')return;if(pk&&pk.retain&&Date.now()-(+o.ts||0)>90000)return;others[id]={p:o,at:Date.now()};fire()}catch(e){}
+      });
+      client.on('close',fire);
+    }
+    hb=setInterval(pub,10000);
+    connect();
+    setTimeout(()=>{if(!done){done=true;resolve(tr)}},17000);
+  });
+}
+function players(){
+  if(!T)return [];
+  return T.peers().filter(x=>x.p&&(x.me||x.p.nm)).map(x=>({id:x.id,me:x.me,nm:clampName(x.p.nm)||'だれか',col:okCol(x.p.col),host:!!x.p.host,g:x.p.g,G:x.p.G,st:x.p.st})).sort((a,b)=>(b.host-a.host)||(a.id<b.id?-1:1));
+}
+function hostPlayer(){const hs=players().filter(p=>p.host&&p.G&&typeof p.G==='object');return hs.find(p=>p.me)||hs[0]||null}
+
+/* ---------- enter / leave ---------- */
+async function enterRoom(code,asHost){
+  needName();myCode=code;isHost=asHost;
+  $('homeNote').textContent='接続中…';
+  loadGoogle().catch(()=>{});
+  T=await mqttTransport(code);
+  if(!T.connected()){$('homeNote').textContent='オンラインにつながらなかったよ。電波のいいところでもう一度ためしてね。';T.leave();T=null;return}
+  $('homeNote').textContent='';
+  T.on(onState);
+  const base={nm:me.nm,col:me.col,host:asHost};
+  if(asHost){const saved=sstore.get('dk.hostG');G=saved&&saved.code===code?saved:{code,gid:'',mode:store.get('dk.mode','vs'),region:store.get('dk.region','world'),move:store.get('dk.move','move'),n:store.get('dk.n',5),timer:store.get('dk.timer',0),ph:'lobby',r:0,locs:[]};base.G=G}
+  T.setP(base);
+  $('codeShow').textContent=code;
+  history.replaceState(null,'',location.pathname+'?room='+code);
+  show('lobby');onState();
+}
+$('bCreate').onclick=()=>{let c='';for(let i=0;i<4;i++)c+=CODE_CH[Math.floor(Math.random()*CODE_CH.length)];enterRoom(c,true)};
+$('bJoin').onclick=()=>{const c=$('code').value.toUpperCase();if(c.length!==4){$('homeNote').textContent='コードは4文字だよ';return}const saved=sstore.get('dk.hostG');enterRoom(c,!!(saved&&saved.code===c))};
+$('bSolo').onclick=async()=>{needName();myCode=null;isHost=true;T=soloTransport();T.on(onState);G={code:'solo',gid:'',mode:'solo',region:'world',move:'move',n:5,timer:0,ph:'lobby',r:0,locs:[]};T.setP({nm:me.nm,col:me.col,host:true,G});startGame()};
+function leaveAll(){if(T)T.leave();T=null;G=null;myCode=null;isHost=false;curKey='';stopTimer();history.replaceState(null,'',location.pathname);show('home')}
+$('bLeave1').onclick=leaveAll;
+$('bInvite').onclick=()=>{
+  const url=location.origin+location.pathname+'?room='+myCode+'#k='+encodeURIComponent(KEY);
+  const done=()=>{$('bInvite').textContent='コピーしたよ！'};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(done,()=>fallbackCopy(url,done));else fallbackCopy(url,done);
+};
+function fallbackCopy(t,cb){const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');cb()}catch(e){$('inviteNote').textContent=t}ta.remove()}
+
+/* ---------- lobby settings ---------- */
+function setChips(el,val){[...el.children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===String(val))))}
+function chip(el,key,cast){el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!isHost||!G||G.ph!=='lobby')return;G=Object.assign({},G,{[key]:cast(b.dataset.v)});store.set('dk.'+key,G[key]);pushG()})}
+chip($('cMode'),'mode',String);chip($('cRegion'),'region',String);chip($('cMove'),'move',String);chip($('cRounds'),'n',Number);chip($('cTimer'),'timer',Number);
+function pushG(){if(G.code!=='solo')sstore.set('dk.hostG',G);T.setP({G})}
+
+/* ---------- host control ---------- */
+async function startGame(){
+  if(!isHost||generating)return;generating=true;
+  show('game');$('loading').textContent='場所をさがしてるよ… 0/'+G.n;$('loading').classList.add('on');
+  try{await loadGoogle()}catch(e){$('loading').innerHTML='Googleマップを読み込めなかったよ。電波を確認してね。<br><br><button id="bLB">もどる</button>';const b=$('bLB');if(b)b.onclick=()=>{$('loading').classList.remove('on');generating=false;G.code==='solo'?leaveAll():show('lobby')};return}
+  ensureMaps();
+  const locs=[];
+  for(let i=0;i<G.n;i++){const l=await findPano(G.region);if(l)locs.push(l);$('loading').textContent=`場所をさがしてるよ… ${locs.length}/${G.n}`}
+  generating=false;
+  if(!locs.length){$('loading').innerHTML='ストリートビューの場所が見つからなかったよ。<br><br><button id="bLB">もどる</button>';const b=$('bLB');if(b)b.onclick=()=>{$('loading').classList.remove('on');G.code==='solo'?leaveAll():show('lobby')};return}
+  $('loading').classList.remove('on');
+  G=Object.assign({},G,{gid:rid(6),ph:'play',r:0,locs});
+  pushG();
+}
+$('bStart').onclick=startGame;
+function hostTick(){
+  if(!isHost||!G||G.ph!=='play')return;
+  const ps=players();
+  if(ps.length&&ps.every(p=>p.g&&p.g.gid===G.gid&&p.g.r===G.r&&p.g.lk)){G=Object.assign({},G,{ph:'reveal'});pushG()}
+}
+function hostNext(){if(!isHost||!G)return;G=Object.assign({},G,G.r+1>=G.locs.length?{ph:'end'}:{ph:'play',r:G.r+1});pushG()}
+
+/* ---------- sync ---------- */
+function onState(){
+  if(!T)return;
+  const hp=hostPlayer();
+  if(hp&&!hp.me&&isHost){const mine=players().find(p=>p.me);if(mine&&hp.id<mine.id){isHost=false;T.setP({host:false,G:null})}}
+  if(!isHost){const ng=hp?hp.G:null;G=ng}else hostTick();
+  fixColor();
+  stampCheck();render();
+}
+function fixColor(){if(!T||T.kind!=='room')return;const ps=players();const mine=ps.find(p=>p.me);if(!mine)return;const clash=ps.some(p=>!p.me&&p.col===me.col&&(p.host||p.id<mine.id));if(!clash)return;const used=ps.filter(p=>!p.me).map(p=>p.col);const c=COLORS.find(x=>!used.includes(x));if(!c)return;me.col=c;[...$('sw').children].forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.c===c)));T.setP({col:c})}
+function render(){
+  const ps=players();
+  if(!G||G.ph==='lobby'||!G.gid){if(T&&T.kind==='room'){renderLobby(ps);if($('game').classList.contains('on')&&!generating||$('final').classList.contains('on'))show('lobby')}return}
+  if(G.ph==='end'){renderFinal();return}
+  if(!window.google||!google.maps||!google.maps.Map){show('game');$('loading').textContent='Googleマップを読み込み中…';$('loading').classList.add('on');loadGoogle().then(()=>{$('loading').classList.remove('on');render()},()=>{$('loading').textContent='Googleマップを読み込めなかったよ';});return}
+  ensureMaps();
+  const key=G.gid+':'+G.r;
+  if(key!==curKey)newRound(key);
+  if(!$('game').classList.contains('on'))show('game');
+  renderTop();
+  if(G.ph==='reveal')renderReveal(ps,key);else renderPlay(ps);
+}
+function renderLobby(ps){
+  $('plist').innerHTML=ps.map(p=>`<li><span class="dot" style="background:${p.col}"></span><span>${esc(p.nm)}</span>${p.host?'<span class="you">ホスト</span>':''}${p.me?'<span class="you">（あなた）</span>':''}</li>`).join('');
+  $('netNote').textContent=T&&T.broker?(T.connected()?'オンライン接続中':'再接続中…'):'';
+  const g=G||{mode:'vs',region:'world',move:'move',n:5,timer:0};
+  setChips($('cMode'),g.mode);setChips($('cRegion'),g.region);setChips($('cMove'),g.move);setChips($('cRounds'),g.n);setChips($('cTimer'),g.timer);
+  $('modeHelp').textContent=g.mode==='coop'?'協力：おたがいのピンがリアルタイムで見える。近いほうのピンがチームの点になるよ。':'対戦：相手のピンは結果が出るまで見えない。合計点が高いほうの勝ち。';
+  document.querySelectorAll('#setCard button').forEach(b=>b.disabled=!isHost);
+  $('bStart').hidden=!isHost;
+  $('lobbyNote').textContent=!G?'ホストを待ってるよ…':isHost?(ps.length<2?'相手が入るのを待ってるよ（ひとりでも始められる）':`${ps.length}人そろったよ！`):'ホストがスタートするのを待ってるよ';
+}
+function newRound(key){
+  curKey=key;revealKey='';guess=null;locked=false;
+  clearOthers();clearReveal();drawMine();
+  $('stage').classList.remove('rev','big');$('bBig').textContent='地図を広げる';
+  $('sheet').classList.remove('on');$('sheet').innerHTML='';$('loading').classList.remove('on');
+  $('bGuess').hidden=false;
+  const L0=G.locs[G.r];
+  const mv=G.move!=='nomove';
+  pano.setOptions({linksControl:mv,clickToGo:mv,scrollwheel:true});
+  pano.setPano(L0.p);pano.setPov({heading:L0.h||0,pitch:0});pano.setZoom(1);pano.setVisible(true);
+  $('bBack').hidden=!mv;
+  map.setCenter(G.region==='japan'?{lat:37,lng:137.5}:{lat:25,lng:20});map.setZoom(G.region==='japan'?4:1);
+  roundStartLocal=Date.now();startTimer();
+  $('stamps').classList.remove('open');$('stamps').innerHTML=G.mode==='solo'?'':'<button data-toggle="1" aria-expanded="false">スタンプ</button><div class="list">'+STAMPS.map(s=>`<button data-s="${esc(s)}">${esc(s)}</button>`).join('')+'</div>';
+}
+$('bBack').onclick=()=>{if(!G)return;const L0=G.locs[G.r];pano.setPano(L0.p);pano.setPov({heading:L0.h||0,pitch:0})};
+$('bBig').onclick=()=>{const st=$('stage');st.classList.toggle('big');$('bBig').textContent=st.classList.contains('big')?'地図を小さく':'地図を広げる'};
+function renderTop(){
+  $('gRound').textContent=`${G.r+1}/${G.locs.length}`;
+  $('gMode').textContent=G.mode==='coop'?'協力':G.mode==='vs'?'対戦':'練習';
+  const h=hist[G.gid]||{};let mine=0,team=0;
+  for(const r in h){const row=h[r];const m=row.find(x=>x.me);if(m)mine+=m.s;team+=Math.max(0,...row.map(x=>x.s))}
+  $('gScore').textContent=G.mode==='coop'?`チーム ${team.toLocaleString()}点`:`${mine.toLocaleString()}点`;
+}
+const inRound=p=>p.g&&p.g.gid===G.gid&&p.g.r===G.r;
+function renderPlay(ps){
+  const others=ps.filter(p=>!p.me);
+  clearOthers();
+  if(G.mode==='coop')for(const p of others)if(inRound(p)&&isFinite(p.g.lat)&&p.g.lat!==null)otherMarkers.push(mkMarker({lat:+p.g.lat,lng:+p.g.lng},p.col,p.nm+(p.g.lk?' ✓':'')));
+  const w=$('waitmsg');
+  if(locked){const left=ps.filter(p=>!(inRound(p)&&p.g.lk));w.textContent=left.length?`${left.map(p=>p.nm).join('、')} を待ってるよ…`:'結果を出してるよ…';w.style.display='block'}
+  else{const d=others.filter(p=>inRound(p)&&p.g.lk);w.textContent=d.length?`${d.map(p=>p.nm).join('、')} は決めたよ！`:'';w.style.display=d.length?'block':'none'}
+  $('bGuess').hidden=locked;
+}
+$('bGuess').onclick=()=>{if(guess&&!locked&&G)lockIn()};
+function lockIn(){locked=true;stopTimer();T.setP({g:{gid:G.gid,r:G.r,lat:guess?guess.lat:null,lng:guess?guess.lng:null,lk:true}});render()}
+function startTimer(){stopTimer();const t=$('gTimer');if(!G.timer)return;t.hidden=false;
+  const tick=()=>{const left=Math.max(0,G.timer-Math.floor((Date.now()-roundStartLocal)/1000));t.textContent=left+'秒';if(left<=0&&!locked&&G&&G.ph==='play')lockIn()};tick();timerInt=setInterval(tick,500)}
+function stopTimer(){clearInterval(timerInt);timerInt=null;$('gTimer').hidden=true}
+function scoreFor(d){if(d==null)return 0;const scale=G.region==='japan'?300:1492.7;return Math.round(5000*Math.exp(-d/scale))}
+
+/* ---------- reveal ---------- */
+function renderReveal(ps,key){
+  stopTimer();$('waitmsg').style.display='none';$('bGuess').hidden=true;clearOthers();
+  const L0=G.locs[G.r];const ans={lat:L0.lat,lng:L0.lng};
+  const h=hist[G.gid]||(hist[G.gid]={});
+  const rows=ps.map(p=>{const g=inRound(p)&&p.g.lat!=null&&isFinite(p.g.lat)?{lat:+p.g.lat,lng:+p.g.lng}:null;const d=g?km(g,ans):null;return {id:p.id,me:p.me,nm:p.nm,col:p.col,g,d,s:scoreFor(d)}});
+  if(!h[G.r]||rows.length>=h[G.r].length)h[G.r]=rows;
+  const R=h[G.r];
+  if(revealKey!==key){
+    revealKey=key;$('stage').classList.add('rev');
+    if(myMarker){myMarker.setMap(null);myMarker=null}
+    clearReveal();
+    const b=new google.maps.LatLngBounds();b.extend(ans);
+    revealObjs.push(new google.maps.Marker({map,position:ans,clickable:false,icon:{path:google.maps.SymbolPath.CIRCLE,scale:11,fillColor:'#111',fillOpacity:1,strokeColor:'#fff',strokeWeight:3},label:{text:'★',color:'#fff',fontSize:'13px',fontWeight:'800'}}));
+    for(const r of R)if(r.g){revealObjs.push(new google.maps.Polyline({map,path:[ans,r.g],geodesic:true,strokeOpacity:0,icons:[{icon:{path:'M 0,-1 0,1',strokeOpacity:1,strokeColor:r.col,scale:3},offset:'0',repeat:'14px'}]}));revealObjs.push(mkMarker(r.g,r.col,r.nm));b.extend(r.g)}
+    setTimeout(()=>{const sh=$('sheet');if(R.some(r=>r.g))map.fitBounds(b,{top:50,left:30,right:30,bottom:Math.min(360,(sh.offsetHeight||260)+30)});else{map.setCenter(ans);map.setZoom(5)}},80);
+  }
+  const best=Math.max(0,...R.map(r=>r.s));const sorted=R.slice().sort((a,b)=>b.s-a.s);
+  let head='';
+  if(G.mode==='coop')head=`<p class="lbl">チームの点（近いほうのピン）</p><div class="big">${best.toLocaleString()}点</div>`;
+  else if(G.mode==='vs'&&sorted.length>1)head=`<p class="lbl">このラウンド</p><div class="big">${sorted[0].s===sorted[1].s?'引き分け！':esc(sorted[0].nm)+' の勝ち！'}</div>`;
+  else head=`<div class="big">${(sorted[0]?sorted[0].s:0).toLocaleString()}点</div>`;
+  const last=G.r+1>=G.locs.length;
+  const gm='https://www.google.com/maps/@?api=1&map_action=pano&pano='+encodeURIComponent(L0.p);
+  $('sheet').innerHTML=`${head}
+   <div class="res">${sorted.map(r=>`<div class="r"><span class="dot" style="background:${r.col}"></span><span>${esc(r.nm)}${r.me?' <span class="you">あなた</span>':''}<br><span class="km">${fmtKm(r.d)}</span></span><span class="pts">${r.s.toLocaleString()}</span><div class="meter"><i style="width:${(r.s/50).toFixed(1)}%;background:${r.col}"></i></div></div>`).join('')}</div>
+   <p class="note" style="margin:0 0 10px"><a href="${gm}" target="_blank" rel="noopener">この場所をGoogleマップで見る</a></p>
+   ${isHost?`<button class="main" id="bNext" style="width:100%">${last?'結果を見る':'次のラウンドへ'}</button>`:'<p class="note" style="text-align:center">ホストが次に進めるのを待ってるよ</p>'}`;
+  $('sheet').classList.add('on');
+  const bn=$('bNext');if(bn)bn.onclick=hostNext;
+}
+
+/* ---------- final ---------- */
+function renderFinal(){
+  stopTimer();
+  const h=hist[G.gid]||{};const rounds=Object.keys(h).map(Number).sort((a,b)=>a-b);
+  const people={};
+  for(const r of rounds)for(const x of h[r]){const P=people[x.id]=people[x.id]||{nm:x.nm,col:x.col,me:x.me,tot:0,by:{}};P.tot+=x.s;P.by[r]=x.s}
+  const list=Object.values(people).sort((a,b)=>b.tot-a.tot);
+  const team=rounds.reduce((s,r)=>s+Math.max(0,...h[r].map(x=>x.s)),0);
+  const max=5000*Math.max(1,rounds.length);
+  let title;
+  if(G.mode==='coop')title=`チームで ${team.toLocaleString()}点！`;
+  else if(G.mode==='solo'||list.length<2)title=`${(list[0]?list[0].tot:0).toLocaleString()}点！`;
+  else title=list[0].tot===list[1].tot?'引き分け！':`${esc(list[0].nm)} の勝ち！`;
+  const rate=(G.mode==='coop'?team:(list[0]?list[0].tot:0))/max;
+  const msg=rate>.8?'世界地図マスター。':rate>.6?'かなりの旅人。':rate>.4?'いい線いってる！':rate>.2?'まだまだ伸びしろ。':'次こそ！';
+  $('finalBody').innerHTML=`<p class="lbl" style="margin-top:8px">${G.mode==='coop'?'協力モード':G.mode==='vs'?'対戦モード':'ひとり練習'}・${G.region==='japan'?'日本':'世界'}・${rounds.length}ラウンド</p><div class="big">${title}</div><p class="lead">${msg}</p>
+   <div class="card">${list.map(p=>`<div style="margin-bottom:12px"><div class="row" style="align-items:center;font-weight:800"><span class="dot" style="flex:none;background:${p.col}"></span><span style="flex:1">${esc(p.nm)}${p.me?' <span class="you">あなた</span>':''}</span><span style="flex:none;font-size:22px">${p.tot.toLocaleString()}</span></div><div class="meter" style="margin-top:6px"><i style="width:${(p.tot/max*100).toFixed(1)}%;background:${p.col}"></i></div></div>`).join('')}</div>
+   <div class="card" style="overflow-x:auto"><table><thead><tr><th>ラウンド</th>${list.map(p=>`<th>${esc(p.nm)}</th>`).join('')}</tr></thead><tbody>${rounds.map(r=>`<tr><td>${r+1}</td>${list.map(p=>`<td>${(p.by[r]??0).toLocaleString()}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+   ${isHost?'<button class="main" id="bAgain" style="width:100%;margin-bottom:10px">もう一回</button>':'<p class="note" style="text-align:center">ホストが「もう一回」を押すと次のゲームの準備になるよ</p>'}
+   <button id="bHome" style="width:100%">ホームにもどる</button>`;
+  const a=$('bAgain');if(a)a.onclick=()=>{if(G.mode==='solo')startGame();else{G=Object.assign({},G,{ph:'lobby',gid:'',locs:[]});pushG();show('lobby');render()}};
+  $('bHome').onclick=leaveAll;
+  show('final');
+}
+
+/* ---------- stamps ---------- */
+$('stamps').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!T)return;const box=$('stamps');if(b.dataset.toggle){const o=box.classList.toggle('open');b.setAttribute('aria-expanded',String(o));return}T.setP({st:{e:b.dataset.s,t:Date.now()}});box.classList.remove('open')});
+function stampCheck(){
+  for(const p of players()){const st=p.st;if(!st||!STAMPS.includes(st.e))continue;if(lastStampSeen[p.id]===st.t)continue;const first=lastStampSeen[p.id]===undefined;lastStampSeen[p.id]=st.t;if(first&&Date.now()-st.t>5000)continue;
+    const d=document.createElement('div');d.textContent=`${p.nm}：${st.e}`;d.style.borderLeft=`6px solid ${p.col}`;$('bubble').appendChild(d);setTimeout(()=>d.remove(),2600)}
+}
+
+setInterval(()=>{if(T&&T.kind==='room')onState()},3000);
+if($('code').value&&KEY)$('homeNote').textContent='招待リンクから来たね。なまえを入れて「入る」を押してね。';
+}
+</script>
+</body>
+</html>
