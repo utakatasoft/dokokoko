@@ -228,10 +228,10 @@ let gReady=null,map=null,pano=null,svc=null,myMarker=null,otherMarkers=[],reveal
 
 /* ---------- URL: ?room=ABCD#k=KEY ---------- */
 (function readUrl(){
-  const h=new URLSearchParams(location.hash.slice(1));const k=h.get('k');
+  const h=new URLSearchParams(location.hash.slice(1));const q0=new URLSearchParams(location.search);const k=(h.get('k')||q0.get('k')||'').trim();
   if(k&&/^[A-Za-z0-9_\-]{20,80}$/.test(k)){KEY=k;store.set('dk.key',k)}
   const q=new URLSearchParams(location.search);const r=(q.get('room')||'').toUpperCase().replace(/[^A-Z]/g,'');
-  if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+  if(location.hash||q0.has('k'))history.replaceState(null,'',location.pathname+(r.length===4?'?room='+r:''));
   if(r.length===4)$('code').value=r;
 })();
 
@@ -368,7 +368,7 @@ $('bSolo').onclick=async()=>{needName();myCode=null;isHost=true;T=soloTransport(
 function leaveAll(){if(T)T.leave();T=null;G=null;myCode=null;isHost=false;curKey='';stopTimer();history.replaceState(null,'',location.pathname);show('home')}
 $('bLeave1').onclick=leaveAll;
 $('bInvite').onclick=()=>{
-  const url=location.origin+location.pathname+'?room='+myCode+'#k='+encodeURIComponent(KEY);
+  const url=location.origin+location.pathname+'?room='+myCode+'&k='+encodeURIComponent(KEY);
   const done=()=>{$('bInvite').textContent='コピーしたよ！'};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(done,()=>fallbackCopy(url,done));else fallbackCopy(url,done);
 };
@@ -541,6 +541,7 @@ function stampCheck(){
 
 setInterval(()=>{if(T&&T.kind==='room')onState()},3000);
 if($('code').value&&KEY)$('homeNote').textContent='招待リンクから来たね。なまえを入れて「入る」を押してね。';
+else if($('code').value&&!KEY){$('keyState').innerHTML='<span class="ng">招待リンクにキーが入ってなかったみたい。</span>ホストに「招待リンクをコピー」でもう一度送ってもらって、そのリンクを開いてね。'}
 }
 </script>
 </body>
