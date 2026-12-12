@@ -94,6 +94,8 @@ table{width:100%;border-collapse:collapse;font-size:15px}
 td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
 td:first-child,th:first-child{text-align:left}
 th{color:var(--sub);font-size:13px}
+.net{position:fixed;left:50%;top:calc(52px + env(safe-area-inset-top));transform:translateX(-50%);z-index:20;background:#d23b1f;color:#fff;font-weight:800;font-size:14px;padding:6px 14px;border-radius:999px;box-shadow:0 3px 12px rgba(0,0,0,.3);display:none;white-space:nowrap}
+.net.on{display:block}
 .loading{position:absolute;inset:0;display:none;place-items:center;background:rgba(16,32,43,.86);color:#fff;font-weight:800;z-index:9;text-align:center;padding:20px}
 .loading.on{display:grid}
 @media (orientation:landscape) and (min-width:760px){.stage{flex-direction:row}.mapbox{border-top:0;border-left:3px solid var(--card)}}
@@ -108,6 +110,11 @@ th{color:var(--sub);font-size:13px}
   <p class="lead">ストリートビューで世界のどこかに飛ばされるよ。景色をヒントに、地図にピンを置こう。ふたりで対戦も協力もできる。</p>
   <div class="hero" aria-hidden="true"><svg class="pin" viewBox="0 0 40 40"><path d="M20 2c-7 0-12 5-12 12 0 9 12 24 12 24s12-15 12-24c0-7-5-12-12-12z" fill="#ff5a36" stroke="#fff" stroke-width="3"/><circle cx="20" cy="14" r="4.5" fill="#fff"/></svg></div>
 
+  <div class="card" id="rejoinCard" hidden>
+   <h2>さっきの部屋にもどる</h2>
+   <button class="main" id="bRejoin" style="width:100%">部屋 <span id="rejoinCode"></span> にもどる</button>
+   <p class="note">回線が切れても、ここから同じ部屋に戻れるよ。点数もそのまま続くよ。</p>
+  </div>
   <div class="card" id="keyCard">
    <h2>Googleマップのキー</h2>
    <p class="note" id="keyState" style="margin:0 0 8px"></p>
@@ -189,6 +196,7 @@ th{color:var(--sub);font-size:13px}
  </div>
 </section>
 
+<div class="net" id="net" role="status">接続が切れたよ。つなぎ直してる…</div>
 <section id="final" class="screen scroll"><div class="wrap" id="finalBody"></div></section>
 
 <script src="mqtt.min.js"></script>
@@ -201,7 +209,8 @@ const CODE_CH='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BROKERS=window.__BROKERS||['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
 const TOPIC='dokokoko-utk/v1/';
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const sstore={get(k){try{return JSON.parse(sessionStorage.getItem(k))}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const RECENT=6*3600*1000;
+const savedHostG=code=>{const v=store.get('dk.hostG',null);return v&&v.G&&v.G.code===code&&Date.now()-(v.at||0)<RECENT?v.G:null};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clampName=s=>[...String(s||'')].filter(c=>{const n=c.codePointAt(0);return !(n<32||(n>=127&&n<=159)||(n>=0x200b&&n<=0x200f)||(n>=0x2028&&n<=0x202e)||(n>=0x2060&&n<=0x206f)||n===0xfeff)}).join('').trim().slice(0,12);
 const toRad=d=>d*Math.PI/180;
@@ -237,7 +246,7 @@ const me={nm:store.get('dk.nm',''),col:store.get('dk.col',COLORS[0])};
 let KEY=store.get('dk.key','');
 let T=null,myCode=null,isHost=false,G=null;
 let guess=null,locked=false,curKey='',revealKey='';
-const hist={};const lastStampSeen={};
+const lastStampSeen={};
 let timerInt=null,roundStartLocal=0,generating=false;
 let gReady=null,map=null,pano=null,svc=null,myMarker=null,otherMarkers=[],revealObjs=[];
 
@@ -294,7 +303,7 @@ function ensureMaps(){
   map.addListener('click',e=>{
     if(locked||!G||G.ph!=='play')return;
     guess={lat:+e.latLng.lat().toFixed(4),lng:+e.latLng.lng().toFixed(4)};
-    drawMine();T.setP({g:{gid:G.gid,r:G.r,lat:guess.lat,lng:guess.lng,lk:false}});
+    drawMine();setG({gid:G.gid,r:G.r,lat:guess.lat,lng:guess.lng,lk:false});
   });
 }
 function pinSym(col,scale){return {path:'M0-30c-6.6 0-12 5-12 11.6C-12-9.2 0 0 0 0S12-9.2 12-18.4C12-25 6.6-30 0-30z',fillColor:col,fillOpacity:1,strokeColor:'#fff',strokeWeight:2.5,scale:scale||1,labelOrigin:{x:0,y:-38}}}
@@ -329,11 +338,11 @@ function soloTransport(){
 }
 function mqttTransport(code){
   return new Promise((resolve)=>{
-    const pid=rid(10),base=TOPIC+code+'/',fns=[],others={};let p={app:'dk1'},client=null,bi=0,pubT=null,hb=null,done=false;
+    const pid=(()=>{const k='dk.pid.'+code;let v=store.get(k,'');if(!/^[a-z0-9]{10}$/.test(v)){v=rid(10);store.set(k,v)}return v})(),base=TOPIC+code+'/',fns=[],others={};let p={app:'dk1'},client=null,bi=0,pubT=null,hb=null,done=false;
     const fire=()=>fns.forEach(f=>f());
     const tr={kind:'room',pid,broker:'',
       setP(patch){Object.assign(p,patch);for(const k in patch)if(patch[k]===null)delete p[k];clearTimeout(pubT);pubT=setTimeout(pub,120);fire()},
-      peers(){const now=Date.now();const out=[{id:pid,me:true,p}];for(const id in others){const o=others[id];if(now-o.at<40000)out.push({id,me:false,p:o.p})}return out},
+      peers(){const now=Date.now();const out=[{id:pid,me:true,p}];for(const id in others){const o=others[id];if(now-o.at<35000)out.push({id,me:false,p:o.p})}return out},
       on(f){fns.push(f)},
       leave(){clearInterval(hb);if(client){try{client.publish(base+'p/'+pid,'',{retain:true,qos:1},()=>client.end(true))}catch(e){}setTimeout(()=>{try{client.end(true)}catch(e){}},800)}},
       connected(){return !!(client&&client.connected)}};
@@ -348,7 +357,7 @@ function mqttTransport(code){
         const s=msg.toString();if(!s){delete others[id];fire();return}
         try{const o=JSON.parse(s);if(!o||o.app!=='dk1')return;if(pk&&pk.retain&&Date.now()-(+o.ts||0)>90000)return;others[id]={p:o,at:Date.now()};fire()}catch(e){}
       });
-      client.on('close',fire);
+      client.on('close',fire);client.on('offline',fire);client.on('reconnect',fire);
     }
     hb=setInterval(pub,10000);
     connect();
@@ -371,16 +380,21 @@ async function enterRoom(code,asHost){
   $('homeNote').textContent='';
   T.on(onState);
   const base={nm:me.nm,col:me.col,host:asHost};
-  if(asHost){const saved=sstore.get('dk.hostG');G=saved&&saved.code===code?saved:{code,gid:'',mode:store.get('dk.mode','vs'),region:store.get('dk.region','world'),move:store.get('dk.move','move'),n:store.get('dk.n',5),timer:store.get('dk.timer',0),ph:'lobby',r:0,locs:[]};base.G=G}
+  if(asHost){const saved=savedHostG(code);G=saved||{code,gid:'',mode:store.get('dk.mode','vs'),region:store.get('dk.region','world'),move:store.get('dk.move','move'),n:store.get('dk.n',5),timer:store.get('dk.timer',0),ph:'lobby',r:0,locs:[],res:{}};base.G=G}
+  const myg=store.get('dk.myg',null);if(myg&&myg.code===code&&myg.g)base.g=myg.g;
+  store.set('dk.last',{code,at:Date.now(),host:asHost});
   T.setP(base);
   $('codeShow').textContent=code;
   history.replaceState(null,'',location.pathname+'?room='+code);
   show('lobby');onState();
 }
 $('bCreate').onclick=()=>{let c='';for(let i=0;i<4;i++)c+=CODE_CH[Math.floor(Math.random()*CODE_CH.length)];enterRoom(c,true)};
-$('bJoin').onclick=()=>{const c=$('code').value.toUpperCase();if(c.length!==4){$('homeNote').textContent='コードは4文字だよ';return}const saved=sstore.get('dk.hostG');enterRoom(c,!!(saved&&saved.code===c))};
+$('bJoin').onclick=()=>{const c=$('code').value.toUpperCase();if(c.length!==4){$('homeNote').textContent='コードは4文字だよ';return}enterRoom(c,!!savedHostG(c))};
+function lastRoom(){const v=store.get('dk.last',null);return v&&/^[A-Z]{4}$/.test(v.code)&&Date.now()-(v.at||0)<RECENT?v:null}
+function renderRejoin(){const v=lastRoom();$('rejoinCard').hidden=!(v&&KEY);if(v)$('rejoinCode').textContent=v.code}
+$('bRejoin').onclick=()=>{const v=lastRoom();if(v)enterRoom(v.code,!!savedHostG(v.code))};
 $('bSolo').onclick=async()=>{needName();myCode=null;isHost=true;T=soloTransport();T.on(onState);G={code:'solo',gid:'',mode:'solo',region:'world',move:'move',n:5,timer:0,ph:'lobby',r:0,locs:[]};T.setP({nm:me.nm,col:me.col,host:true,G});startGame()};
-function leaveAll(){if(T)T.leave();T=null;G=null;myCode=null;isHost=false;curKey='';stopTimer();history.replaceState(null,'',location.pathname);show('home')}
+function leaveAll(){store.set('dk.last',null);store.set('dk.myg',null);if(T)T.leave();T=null;G=null;myCode=null;isHost=false;curKey='';stopTimer();history.replaceState(null,'',location.pathname);show('home');renderRejoin()}
 $('bLeave1').onclick=leaveAll;
 $('bInvite').onclick=()=>{
   const url=location.origin+location.pathname+'?room='+myCode+'&k='+encodeURIComponent(KEY);
@@ -393,7 +407,7 @@ function fallbackCopy(t,cb){const ta=document.createElement('textarea');ta.value
 function setChips(el,val){[...el.children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===String(val))))}
 function chip(el,key,cast){el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!isHost||!G||G.ph!=='lobby')return;G=Object.assign({},G,{[key]:cast(b.dataset.v)});store.set('dk.'+key,G[key]);pushG()})}
 chip($('cMode'),'mode',String);chip($('cRegion'),'region',String);chip($('cArea'),'region',String);chip($('cMove'),'move',String);chip($('cRounds'),'n',Number);chip($('cTimer'),'timer',Number);
-function pushG(){if(G.code!=='solo')sstore.set('dk.hostG',G);T.setP({G})}
+function pushG(){if(G.code!=='solo')store.set('dk.hostG',{G,at:Date.now()});T.setP({G})}
 
 /* ---------- host control ---------- */
 async function startGame(){
@@ -406,16 +420,16 @@ async function startGame(){
   generating=false;
   if(!locs.length){$('loading').innerHTML='ストリートビューの場所が見つからなかったよ。<br><br><button id="bLB">もどる</button>';const b=$('bLB');if(b)b.onclick=()=>{$('loading').classList.remove('on');G.code==='solo'?leaveAll():show('lobby')};return}
   $('loading').classList.remove('on');
-  G=Object.assign({},G,{gid:rid(6),ph:'play',r:0,locs});
+  G=Object.assign({},G,{gid:rid(6),ph:'play',r:0,locs,res:{},t0:Date.now()});
   pushG();
 }
 $('bStart').onclick=startGame;
 function hostTick(){
   if(!isHost||!G||G.ph!=='play')return;
   const ps=players();
-  if(ps.length&&ps.every(p=>p.g&&p.g.gid===G.gid&&p.g.r===G.r&&p.g.lk)){G=Object.assign({},G,{ph:'reveal'});pushG()}
+  if(ps.length&&ps.every(p=>p.g&&p.g.gid===G.gid&&p.g.r===G.r&&p.g.lk)){const res=Object.assign({},G.res||{});res[G.r]=calcRows(ps).map(({me,...x})=>x);G=Object.assign({},G,{ph:'reveal',res});pushG()}
 }
-function hostNext(){if(!isHost||!G)return;G=Object.assign({},G,G.r+1>=G.locs.length?{ph:'end'}:{ph:'play',r:G.r+1});pushG()}
+function hostNext(){if(!isHost||!G)return;G=Object.assign({},G,G.r+1>=G.locs.length?{ph:'end'}:{ph:'play',r:G.r+1,t0:Date.now()});pushG()}
 
 /* ---------- sync ---------- */
 function onState(){
@@ -424,6 +438,7 @@ function onState(){
   if(hp&&!hp.me&&isHost){const mine=players().find(p=>p.me);if(mine&&hp.id<mine.id){isHost=false;T.setP({host:false,G:null})}}
   if(!isHost){const ng=hp?hp.G:null;G=ng}else hostTick();
   fixColor();
+  $('net').classList.toggle('on',!!(T.kind==='room'&&!T.connected()&&!$('home').classList.contains('on')));
   stampCheck();render();
 }
 function fixColor(){if(!T||T.kind!=='room')return;const ps=players();const mine=ps.find(p=>p.me);if(!mine)return;const clash=ps.some(p=>!p.me&&p.col===me.col&&(p.host||p.id<mine.id));if(!clash)return;const used=ps.filter(p=>!p.me).map(p=>p.col);const c=COLORS.find(x=>!used.includes(x));if(!c)return;me.col=c;[...$('sw').children].forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.c===c)));T.setP({col:c})}
@@ -447,7 +462,7 @@ function renderLobby(ps){
   $('modeHelp').textContent=g.mode==='coop'?'協力：おたがいのピンがリアルタイムで見える。近いほうのピンがチームの点になるよ。':'対戦：相手のピンは結果が出るまで見えない。合計点が高いほうの勝ち。';
   document.querySelectorAll('#setCard button').forEach(b=>b.disabled=!isHost);
   $('bStart').hidden=!isHost;
-  $('lobbyNote').textContent=!G?'ホストを待ってるよ…':isHost?(ps.length<2?'相手が入るのを待ってるよ（ひとりでも始められる）':`${ps.length}人そろったよ！`):'ホストがスタートするのを待ってるよ';
+  $('lobbyNote').textContent=!G?(curKey?'ホストの接続が切れたみたい。戻ってくるのを待ってるよ（ゲームの続きから再開するよ）':'ホストを待ってるよ…'):isHost?(ps.length<2?'相手が入るのを待ってるよ（ひとりでも始められる）':`${ps.length}人そろったよ！`):'ホストがスタートするのを待ってるよ';
 }
 function newRound(key){
   curKey=key;revealKey='';guess=null;locked=false;
@@ -455,13 +470,14 @@ function newRound(key){
   $('stage').classList.remove('rev','big','full');$('bBig').textContent='地図を広げる';$('bFull').textContent='全画面';
   $('sheet').classList.remove('on');$('sheet').innerHTML='';$('loading').classList.remove('on');
   $('bGuess').hidden=false;
+  {const mine=players().find(p=>p.me);const mg=mine&&mine.g;if(mg&&mg.gid===G.gid&&mg.r===G.r){if(mg.lat!=null&&isFinite(mg.lat))guess={lat:+mg.lat,lng:+mg.lng};locked=!!mg.lk;drawMine()}}
   const L0=G.locs[G.r];
   const mv=G.move!=='nomove';
   pano.setOptions({linksControl:mv,clickToGo:mv,scrollwheel:true});
   pano.setPano(L0.p);pano.setPov({heading:L0.h||0,pitch:0});pano.setZoom(1);pano.setVisible(true);
   $('bBack').hidden=!mv;
   {const A=AREAS[G.region];map.setCenter(A?A.c:G.region==='japan'?{lat:37,lng:137.5}:{lat:25,lng:20});map.setZoom(A?A.z:G.region==='japan'?4:1)}
-  roundStartLocal=Date.now();startTimer();
+  roundStartLocal=Date.now();if(locked)stopTimer();else startTimer();
   $('stamps').classList.remove('open');$('stamps').innerHTML=G.mode==='solo'?'':'<button data-toggle="1" aria-expanded="false">スタンプ</button><div class="list">'+STAMPS.map(s=>`<button data-s="${esc(s)}">${esc(s)}</button>`).join('')+'</div>';
 }
 $('bBack').onclick=()=>{if(!G)return;const L0=G.locs[G.r];pano.setPano(L0.p);pano.setPov({heading:L0.h||0,pitch:0})};
@@ -470,7 +486,7 @@ $('bBig').onclick=()=>{const st=$('stage');st.classList.toggle('big');$('bBig').
 function renderTop(){
   $('gRound').textContent=`${G.r+1}/${G.locs.length}`;
   $('gMode').textContent=G.mode==='coop'?'協力':G.mode==='vs'?'対戦':'練習';
-  const h=hist[G.gid]||{};let mine=0,team=0;
+  const h=allRes();let mine=0,team=0;
   for(const r in h){const row=h[r];const m=row.find(x=>x.me);if(m)mine+=m.s;team+=Math.max(0,...row.map(x=>x.s))}
   $('gScore').textContent=G.mode==='coop'?`チーム ${team.toLocaleString()}点`:`${mine.toLocaleString()}点`;
 }
@@ -485,20 +501,22 @@ function renderPlay(ps){
   $('bGuess').hidden=locked;
 }
 $('bGuess').onclick=()=>{if(guess&&!locked&&G)lockIn()};
-function lockIn(){locked=true;stopTimer();T.setP({g:{gid:G.gid,r:G.r,lat:guess?guess.lat:null,lng:guess?guess.lng:null,lk:true}});render()}
+function setG(g){T.setP({g});if(myCode)store.set('dk.myg',{code:myCode,g})}
+function lockIn(){locked=true;stopTimer();setG({gid:G.gid,r:G.r,lat:guess?guess.lat:null,lng:guess?guess.lng:null,lk:true});render()}
 function startTimer(){stopTimer();const t=$('gTimer');if(!G.timer)return;t.hidden=false;
-  const tick=()=>{const left=Math.max(0,G.timer-Math.floor((Date.now()-roundStartLocal)/1000));t.textContent=left+'秒';if(left<=0&&!locked&&G&&G.ph==='play')lockIn()};tick();timerInt=setInterval(tick,500)}
+  const tick=()=>{if(!G||!G.timer)return;const st=G.t0&&Math.abs(Date.now()-G.t0)<G.timer*1000+60000?Math.min(G.t0,Date.now()):roundStartLocal;const left=Math.max(0,G.timer-Math.floor((Date.now()-st)/1000));t.textContent=left+'秒';if(left<=0&&!locked&&G&&G.ph==='play')lockIn()};tick();timerInt=setInterval(tick,500)}
 function stopTimer(){clearInterval(timerInt);timerInt=null;$('gTimer').hidden=true}
 function scoreFor(d){if(d==null)return 0;const scale=AREAS[G.region]?80:G.region==='japan'?300:1492.7;return Math.round(5000*Math.exp(-d/scale))}
 
+/* ---------- results ---------- */
+function calcRows(ps){const L0=G.locs[G.r];const ans={lat:L0.lat,lng:L0.lng};return ps.map(p=>{const g=inRound(p)&&p.g.lat!=null&&isFinite(p.g.lat)?{lat:+p.g.lat,lng:+p.g.lng}:null;const d=g?km(g,ans):null;return {id:p.id,me:p.me,nm:p.nm,col:okCol(p.col),g,d:d==null?null:+d.toFixed(3),s:scoreFor(d)}})}
+function resOf(r){const R=G&&G.res&&G.res[r];if(!Array.isArray(R))return null;return R.map(x=>({id:String(x.id),me:!!T&&x.id===T.pid,nm:clampName(x.nm)||'だれか',col:okCol(x.col),g:x.g&&isFinite(x.g.lat)?{lat:+x.g.lat,lng:+x.g.lng}:null,d:x.d==null?null:+x.d,s:Math.max(0,Math.min(5000,+x.s||0))}))}
+function allRes(){const out={};if(G&&G.res)for(const r in G.res){const R=resOf(+r);if(R)out[+r]=R}return out}
 /* ---------- reveal ---------- */
 function renderReveal(ps,key){
   stopTimer();$('waitmsg').style.display='none';$('bGuess').hidden=true;clearOthers();
   const L0=G.locs[G.r];const ans={lat:L0.lat,lng:L0.lng};
-  const h=hist[G.gid]||(hist[G.gid]={});
-  const rows=ps.map(p=>{const g=inRound(p)&&p.g.lat!=null&&isFinite(p.g.lat)?{lat:+p.g.lat,lng:+p.g.lng}:null;const d=g?km(g,ans):null;return {id:p.id,me:p.me,nm:p.nm,col:p.col,g,d,s:scoreFor(d)}});
-  if(!h[G.r]||rows.length>=h[G.r].length)h[G.r]=rows;
-  const R=h[G.r];
+  const R=resOf(G.r)||calcRows(ps);
   if(revealKey!==key){
     revealKey=key;$('stage').classList.add('rev');
     if(myMarker){myMarker.setMap(null);myMarker=null}
@@ -526,7 +544,7 @@ function renderReveal(ps,key){
 /* ---------- final ---------- */
 function renderFinal(){
   stopTimer();
-  const h=hist[G.gid]||{};const rounds=Object.keys(h).map(Number).sort((a,b)=>a-b);
+  const h=allRes();const rounds=Object.keys(h).map(Number).sort((a,b)=>a-b);
   const people={};
   for(const r of rounds)for(const x of h[r]){const P=people[x.id]=people[x.id]||{nm:x.nm,col:x.col,me:x.me,tot:0,by:{}};P.tot+=x.s;P.by[r]=x.s}
   const list=Object.values(people).sort((a,b)=>b.tot-a.tot);
@@ -543,7 +561,7 @@ function renderFinal(){
    <div class="card" style="overflow-x:auto"><table><thead><tr><th>ラウンド</th>${list.map(p=>`<th>${esc(p.nm)}</th>`).join('')}</tr></thead><tbody>${rounds.map(r=>`<tr><td>${r+1}</td>${list.map(p=>`<td>${(p.by[r]??0).toLocaleString()}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
    ${isHost?'<button class="main" id="bAgain" style="width:100%;margin-bottom:10px">もう一回</button>':'<p class="note" style="text-align:center">ホストが「もう一回」を押すと次のゲームの準備になるよ</p>'}
    <button id="bHome" style="width:100%">ホームにもどる</button>`;
-  const a=$('bAgain');if(a)a.onclick=()=>{if(G.mode==='solo')startGame();else{G=Object.assign({},G,{ph:'lobby',gid:'',locs:[]});pushG();show('lobby');render()}};
+  const a=$('bAgain');if(a)a.onclick=()=>{if(G.mode==='solo')startGame();else{G=Object.assign({},G,{ph:'lobby',gid:'',locs:[],res:{}});pushG();show('lobby');render()}};
   $('bHome').onclick=leaveAll;
   show('final');
 }
@@ -556,8 +574,10 @@ function stampCheck(){
 }
 
 setInterval(()=>{if(T&&T.kind==='room')onState()},3000);
-if($('code').value&&KEY)$('homeNote').textContent='招待リンクから来たね。なまえを入れて「入る」を押してね。';
-else if($('code').value&&!KEY){$('keyState').innerHTML='<span class="ng">招待リンクにキーが入ってなかったみたい。</span>ホストに「招待リンクをコピー」でもう一度送ってもらって、そのリンクを開いてね。'}
+renderRejoin();
+{const v=lastRoom();if(v&&KEY&&$('code').value===v.code&&me.nm){enterRoom(v.code,!!savedHostG(v.code))}
+else if($('code').value&&KEY)$('homeNote').textContent='招待リンクから来たね。なまえを入れて「入る」を押してね。';
+else if($('code').value&&!KEY){$('keyState').innerHTML='<span class="ng">招待リンクにキーが入ってなかったみたい。</span>ホストに「招待リンクをコピー」でもう一度送ってもらって、そのリンクを開いてね。'}}
 }
 </script>
 </body>
