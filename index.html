@@ -64,12 +64,15 @@ h2{font-size:21px;margin:0 0 10px}
 .mapbox{position:relative;flex:42 1 0;min-height:0;border-top:3px solid var(--card)}
 .stage.big .svbox{flex:30 1 0}.stage.big .mapbox{flex:70 1 0}
 .stage.rev .svbox{display:none}
+.stage.rev.full .mapbox{display:block}
 #map{position:absolute;inset:0;background:#aad3df}
 .svtools{position:absolute;left:10px;bottom:10px;z-index:5;display:flex;gap:8px}
 .svtools button{background:rgba(0,0,0,.62);color:#fff;box-shadow:none}
 .maptools{position:absolute;left:10px;top:10px;z-index:5;display:flex;gap:8px}
-.bar{position:absolute;left:10px;right:64px;bottom:14px;display:flex;z-index:6}
-.bar .main{flex:1;font-size:18px;min-height:54px;box-shadow:0 6px 16px rgba(0,0,0,.28)}
+.top .guess{min-height:38px;padding:6px 14px;font-size:15px;border-radius:999px;white-space:nowrap}
+.top .guess:disabled{opacity:1;background:var(--bg);color:var(--sub);box-shadow:0 0 0 2px var(--line) inset}
+.stage.full .mapbox{display:none}
+.chips.sub button{min-height:38px;font-size:14px;padding:6px 10px}
 .waitmsg{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:var(--card);padding:6px 12px;border-radius:999px;font-weight:800;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.2);white-space:nowrap;display:none}
 .stamps{position:absolute;right:10px;top:10px;z-index:5;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .stamps .list{display:none;flex-direction:column;gap:6px;align-items:flex-end}.stamps.open .list{display:flex}
@@ -152,7 +155,9 @@ th{color:var(--sub);font-size:13px}
    <div class="chips" id="cMode"><button data-v="vs">対戦</button><button data-v="coop">協力</button></div>
    <p class="note" id="modeHelp"></p>
    <p class="lbl" style="margin-top:12px">場所</p>
-   <div class="chips" id="cRegion"><button data-v="world">世界</button><button data-v="japan">日本だけ</button></div>
+   <div class="chips" id="cRegion"><button data-v="world">世界</button><button data-v="japan">日本全体</button></div>
+   <p class="note" style="margin:8px 0 6px">日本のエリアでしぼる</p>
+   <div class="chips sub" id="cArea"><button data-v="hokkaido">北海道</button><button data-v="tohoku">東北</button><button data-v="kanto">関東</button><button data-v="chubu">中部</button><button data-v="kinki">近畿</button><button data-v="chushikoku">中国・四国</button><button data-v="kyushu">九州・沖縄</button></div>
    <p class="lbl" style="margin-top:12px">ストリートビューの移動</p>
    <div class="chips" id="cMove"><button data-v="move">歩ける</button><button data-v="nomove">その場だけ</button></div>
    <p class="lbl" style="margin-top:12px">ラウンド数</p>
@@ -166,11 +171,11 @@ th{color:var(--sub);font-size:13px}
 </section>
 
 <section id="game" class="screen">
- <div class="top"><span class="pill" id="gRound">1/5</span><span class="pill" id="gMode">対戦</span><span class="grow"></span><span class="pill t" id="gTimer" hidden></span><span class="pill" id="gScore">0点</span></div>
+ <div class="top"><button class="main guess" id="bGuess" disabled>ピンを置いてね</button><span class="pill" id="gRound">1/5</span><span class="pill" id="gMode">対戦</span><span class="grow"></span><span class="pill t" id="gTimer" hidden></span><span class="pill" id="gScore">0点</span></div>
  <div class="stage" id="stage">
   <div class="svbox">
    <div id="pano"></div>
-   <div class="svtools"><button class="small" id="bBack">スタート地点へ</button></div>
+   <div class="svtools"><button class="small" id="bFull">全画面</button><button class="small" id="bBack">スタート地点へ</button></div>
    <div class="stamps" id="stamps"></div>
    <div class="bubble" id="bubble"></div>
   </div>
@@ -178,8 +183,7 @@ th{color:var(--sub);font-size:13px}
    <div id="map"></div>
    <div class="maptools"><button class="small" id="bBig">地図を広げる</button></div>
    <div class="waitmsg" id="waitmsg"></div>
-   <div class="bar"><button class="main" id="bGuess" disabled>地図をタップしてピンを置こう</button></div>
-   <div class="sheet" id="sheet"></div>
+      <div class="sheet" id="sheet"></div>
   </div>
   <div class="loading" id="loading">場所をさがしてるよ…</div>
  </div>
@@ -217,6 +221,17 @@ const JAPAN=[
  [41.5,45,140,145.5,3],[37.5,41.3,139.7,141.8,3],[35,37.5,138.2,140.9,6],[34.3,36.8,135,138.3,5],[33.6,35.5,131,135,3],[32.8,34.3,132.5,134.7,2],[31,34,129.6,131.8,3],[26,26.9,127.6,128.3,0.6]
 ];
 
+const AREAS={
+ hokkaido:{nm:'北海道',b:[[41.4,45.5,139.8,145.8,1]],c:{lat:43.4,lng:142.8},z:6},
+ tohoku:{nm:'東北',b:[[37.0,41.5,139.5,142.1,1]],c:{lat:39.3,lng:140.7},z:6},
+ kanto:{nm:'関東',b:[[34.9,37.2,138.6,140.9,1]],c:{lat:36.0,lng:139.7},z:7},
+ chubu:{nm:'中部',b:[[34.6,38.6,135.9,139.3,1]],c:{lat:36.4,lng:137.7},z:6},
+ kinki:{nm:'近畿',b:[[33.4,35.8,134.2,136.9,1]],c:{lat:34.6,lng:135.6},z:7},
+ chushikoku:{nm:'中国・四国',b:[[32.7,35.6,130.8,134.8,1]],c:{lat:34.1,lng:132.9},z:6},
+ kyushu:{nm:'九州・沖縄',b:[[30.9,34.3,129.5,132.1,1],[26.0,26.9,127.6,128.3,0.15]],c:{lat:32.6,lng:130.8},z:6}
+};
+const regionName=r=>r==='world'?'世界':r==='japan'?'日本':(AREAS[r]?AREAS[r].nm:'日本');
+const inBoxes=(bs,la,ln)=>bs.some(b=>la>=b[0]-0.05&&la<=b[1]+0.05&&ln>=b[2]-0.05&&ln<=b[3]+0.05);
 /* ---------- state ---------- */
 const me={nm:store.get('dk.nm',''),col:store.get('dk.col',COLORS[0])};
 let KEY=store.get('dk.key','');
@@ -287,21 +302,21 @@ function mkMarker(pos,col,label){return new google.maps.Marker({map,position:pos
 function drawMine(){
   if(myMarker){myMarker.setMap(null);myMarker=null}
   if(guess)myMarker=mkMarker(guess,me.col,G&&G.mode==='coop'?me.nm:'');
-  $('bGuess').disabled=!guess;$('bGuess').textContent=guess?'ここにする！':'地図をタップしてピンを置こう';
+  $('bGuess').disabled=!guess;$('bGuess').textContent=guess?'ここにする！':'ピンを置いてね';
 }
 function clearOthers(){otherMarkers.forEach(m=>m.setMap(null));otherMarkers=[]}
 function clearReveal(){revealObjs.forEach(m=>m.setMap(null));revealObjs=[]}
 
 async function findPano(region){
-  const boxes=region==='japan'?JAPAN:WORLD;const tot=boxes.reduce((s,b)=>s+b[4],0);
+  const area=AREAS[region];const boxes=area?area.b:region==='japan'?JAPAN:WORLD;const tot=boxes.reduce((s,b)=>s+b[4],0);
   for(let i=0;i<40;i++){
     let x=Math.random()*tot,b=boxes[0];for(const bb of boxes){x-=bb[4];if(x<=0){b=bb;break}}
     const lat=b[0]+Math.random()*(b[1]-b[0]),lng=b[2]+Math.random()*(b[3]-b[2]);
     try{
-      const req={location:{lat,lng},radius:region==='japan'?20000:60000,preference:google.maps.StreetViewPreference?google.maps.StreetViewPreference.NEAREST:'nearest'};
+      const req={location:{lat,lng},radius:area?8000:region==='japan'?20000:60000,preference:google.maps.StreetViewPreference?google.maps.StreetViewPreference.NEAREST:'nearest'};
       if(google.maps.StreetViewSource&&google.maps.StreetViewSource.GOOGLE)req.sources=[google.maps.StreetViewSource.GOOGLE];else req.source='outdoor';
       const r=await svc.getPanorama(req);const loc=r&&r.data&&r.data.location;
-      if(loc&&loc.pano&&loc.latLng)return {p:loc.pano,lat:+loc.latLng.lat().toFixed(5),lng:+loc.latLng.lng().toFixed(5),h:Math.floor(Math.random()*360)};
+      if(loc&&loc.pano&&loc.latLng&&(!area||inBoxes(area.b,loc.latLng.lat(),loc.latLng.lng())))return {p:loc.pano,lat:+loc.latLng.lat().toFixed(5),lng:+loc.latLng.lng().toFixed(5),h:Math.floor(Math.random()*360)};
     }catch(e){}
   }
   return null;
@@ -377,7 +392,7 @@ function fallbackCopy(t,cb){const ta=document.createElement('textarea');ta.value
 /* ---------- lobby settings ---------- */
 function setChips(el,val){[...el.children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===String(val))))}
 function chip(el,key,cast){el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!isHost||!G||G.ph!=='lobby')return;G=Object.assign({},G,{[key]:cast(b.dataset.v)});store.set('dk.'+key,G[key]);pushG()})}
-chip($('cMode'),'mode',String);chip($('cRegion'),'region',String);chip($('cMove'),'move',String);chip($('cRounds'),'n',Number);chip($('cTimer'),'timer',Number);
+chip($('cMode'),'mode',String);chip($('cRegion'),'region',String);chip($('cArea'),'region',String);chip($('cMove'),'move',String);chip($('cRounds'),'n',Number);chip($('cTimer'),'timer',Number);
 function pushG(){if(G.code!=='solo')sstore.set('dk.hostG',G);T.setP({G})}
 
 /* ---------- host control ---------- */
@@ -428,7 +443,7 @@ function renderLobby(ps){
   $('plist').innerHTML=ps.map(p=>`<li><span class="dot" style="background:${p.col}"></span><span>${esc(p.nm)}</span>${p.host?'<span class="you">ホスト</span>':''}${p.me?'<span class="you">（あなた）</span>':''}</li>`).join('');
   $('netNote').textContent=T&&T.broker?(T.connected()?'オンライン接続中':'再接続中…'):'';
   const g=G||{mode:'vs',region:'world',move:'move',n:5,timer:0};
-  setChips($('cMode'),g.mode);setChips($('cRegion'),g.region);setChips($('cMove'),g.move);setChips($('cRounds'),g.n);setChips($('cTimer'),g.timer);
+  setChips($('cMode'),g.mode);setChips($('cRegion'),g.region);setChips($('cArea'),g.region);setChips($('cMove'),g.move);setChips($('cRounds'),g.n);setChips($('cTimer'),g.timer);
   $('modeHelp').textContent=g.mode==='coop'?'協力：おたがいのピンがリアルタイムで見える。近いほうのピンがチームの点になるよ。':'対戦：相手のピンは結果が出るまで見えない。合計点が高いほうの勝ち。';
   document.querySelectorAll('#setCard button').forEach(b=>b.disabled=!isHost);
   $('bStart').hidden=!isHost;
@@ -437,7 +452,7 @@ function renderLobby(ps){
 function newRound(key){
   curKey=key;revealKey='';guess=null;locked=false;
   clearOthers();clearReveal();drawMine();
-  $('stage').classList.remove('rev','big');$('bBig').textContent='地図を広げる';
+  $('stage').classList.remove('rev','big','full');$('bBig').textContent='地図を広げる';$('bFull').textContent='全画面';
   $('sheet').classList.remove('on');$('sheet').innerHTML='';$('loading').classList.remove('on');
   $('bGuess').hidden=false;
   const L0=G.locs[G.r];
@@ -445,11 +460,12 @@ function newRound(key){
   pano.setOptions({linksControl:mv,clickToGo:mv,scrollwheel:true});
   pano.setPano(L0.p);pano.setPov({heading:L0.h||0,pitch:0});pano.setZoom(1);pano.setVisible(true);
   $('bBack').hidden=!mv;
-  map.setCenter(G.region==='japan'?{lat:37,lng:137.5}:{lat:25,lng:20});map.setZoom(G.region==='japan'?4:1);
+  {const A=AREAS[G.region];map.setCenter(A?A.c:G.region==='japan'?{lat:37,lng:137.5}:{lat:25,lng:20});map.setZoom(A?A.z:G.region==='japan'?4:1)}
   roundStartLocal=Date.now();startTimer();
   $('stamps').classList.remove('open');$('stamps').innerHTML=G.mode==='solo'?'':'<button data-toggle="1" aria-expanded="false">スタンプ</button><div class="list">'+STAMPS.map(s=>`<button data-s="${esc(s)}">${esc(s)}</button>`).join('')+'</div>';
 }
 $('bBack').onclick=()=>{if(!G)return;const L0=G.locs[G.r];pano.setPano(L0.p);pano.setPov({heading:L0.h||0,pitch:0})};
+$('bFull').onclick=()=>{const st=$('stage');st.classList.toggle('full');$('bFull').textContent=st.classList.contains('full')?'地図も出す':'全画面'};
 $('bBig').onclick=()=>{const st=$('stage');st.classList.toggle('big');$('bBig').textContent=st.classList.contains('big')?'地図を小さく':'地図を広げる'};
 function renderTop(){
   $('gRound').textContent=`${G.r+1}/${G.locs.length}`;
@@ -473,7 +489,7 @@ function lockIn(){locked=true;stopTimer();T.setP({g:{gid:G.gid,r:G.r,lat:guess?g
 function startTimer(){stopTimer();const t=$('gTimer');if(!G.timer)return;t.hidden=false;
   const tick=()=>{const left=Math.max(0,G.timer-Math.floor((Date.now()-roundStartLocal)/1000));t.textContent=left+'秒';if(left<=0&&!locked&&G&&G.ph==='play')lockIn()};tick();timerInt=setInterval(tick,500)}
 function stopTimer(){clearInterval(timerInt);timerInt=null;$('gTimer').hidden=true}
-function scoreFor(d){if(d==null)return 0;const scale=G.region==='japan'?300:1492.7;return Math.round(5000*Math.exp(-d/scale))}
+function scoreFor(d){if(d==null)return 0;const scale=AREAS[G.region]?80:G.region==='japan'?300:1492.7;return Math.round(5000*Math.exp(-d/scale))}
 
 /* ---------- reveal ---------- */
 function renderReveal(ps,key){
@@ -522,7 +538,7 @@ function renderFinal(){
   else title=list[0].tot===list[1].tot?'引き分け！':`${esc(list[0].nm)} の勝ち！`;
   const rate=(G.mode==='coop'?team:(list[0]?list[0].tot:0))/max;
   const msg=rate>.8?'世界地図マスター。':rate>.6?'かなりの旅人。':rate>.4?'いい線いってる！':rate>.2?'まだまだ伸びしろ。':'次こそ！';
-  $('finalBody').innerHTML=`<p class="lbl" style="margin-top:8px">${G.mode==='coop'?'協力モード':G.mode==='vs'?'対戦モード':'ひとり練習'}・${G.region==='japan'?'日本':'世界'}・${rounds.length}ラウンド</p><div class="big">${title}</div><p class="lead">${msg}</p>
+  $('finalBody').innerHTML=`<p class="lbl" style="margin-top:8px">${G.mode==='coop'?'協力モード':G.mode==='vs'?'対戦モード':'ひとり練習'}・${regionName(G.region)}・${rounds.length}ラウンド</p><div class="big">${title}</div><p class="lead">${msg}</p>
    <div class="card">${list.map(p=>`<div style="margin-bottom:12px"><div class="row" style="align-items:center;font-weight:800"><span class="dot" style="flex:none;background:${p.col}"></span><span style="flex:1">${esc(p.nm)}${p.me?' <span class="you">あなた</span>':''}</span><span style="flex:none;font-size:22px">${p.tot.toLocaleString()}</span></div><div class="meter" style="margin-top:6px"><i style="width:${(p.tot/max*100).toFixed(1)}%;background:${p.col}"></i></div></div>`).join('')}</div>
    <div class="card" style="overflow-x:auto"><table><thead><tr><th>ラウンド</th>${list.map(p=>`<th>${esc(p.nm)}</th>`).join('')}</tr></thead><tbody>${rounds.map(r=>`<tr><td>${r+1}</td>${list.map(p=>`<td>${(p.by[r]??0).toLocaleString()}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
    ${isHost?'<button class="main" id="bAgain" style="width:100%;margin-bottom:10px">もう一回</button>':'<p class="note" style="text-align:center">ホストが「もう一回」を押すと次のゲームの準備になるよ</p>'}
