@@ -351,7 +351,7 @@ function mqttTransport(code){
     function pub(){if(client&&client.connected)client.publish(base+'p/'+pid,JSON.stringify(Object.assign({},p,{ts:Date.now()})),{retain:true,qos:1})}
     function connect(){
       const url=BROKERS[bi];tr.broker=url.replace(/^wss?:\/\//,'').split(/[:/]/)[0];
-      client=mqtt.connect(url,{clientId:'dk_'+pid,clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:7000,will:{topic:base+'p/'+pid,payload:'',retain:true,qos:1}});
+      client=mqtt.connect(url,{clientId:'dk_'+pid+'_'+rid(4),clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:7000,will:{topic:base+'p/'+pid,payload:'',retain:true,qos:1}});
       const failT=setTimeout(()=>{if(!client.connected&&bi<BROKERS.length-1){client.end(true);bi++;connect()}},8000);
       client.on('connect',()=>{clearTimeout(failT);client.subscribe(base+'p/+',{qos:1});pub();if(!done){done=true;resolve(tr)}fire()});
       client.on('message',(t,msg,pk)=>{
