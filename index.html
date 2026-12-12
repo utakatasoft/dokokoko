@@ -139,6 +139,7 @@ th{color:var(--sub);font-size:13px}
   <div class="card">
    <h2>ひとりで練習</h2>
    <button id="bSolo" style="width:100%">ひとりで5ラウンド（世界）</button>
+   <button id="bSoloQ" style="width:100%;margin-top:10px">ひとりで地図クイズ（世界・5問）</button>
   </div>
  </div>
 </section>
@@ -159,7 +160,7 @@ th{color:var(--sub);font-size:13px}
   </div>
   <div class="card" id="setCard">
    <p class="lbl">モード</p>
-   <div class="chips" id="cMode"><button data-v="vs">対戦</button><button data-v="coop">協力</button></div>
+   <div class="chips" id="cMode"><button data-v="vs">対戦</button><button data-v="coop">協力</button><button data-v="quiz">クイズ</button></div>
    <p class="note" id="modeHelp"></p>
    <p class="lbl" style="margin-top:12px">場所</p>
    <div class="chips" id="cRegion"><button data-v="world">世界</button><button data-v="japan">日本全体</button></div>
@@ -200,6 +201,7 @@ th{color:var(--sub);font-size:13px}
 <section id="final" class="screen scroll"><div class="wrap" id="finalBody"></div></section>
 
 <script src="mqtt.min.js"></script>
+<script src="quiz.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -264,7 +266,7 @@ function renderKey(){
   const has=!!KEY;
   $('keyState').innerHTML=has?'<span class="ok">キーは設定済み</span>':'まだキーがないよ。Google Cloudで作ったキーを貼るか、相手から招待リンクをもらって開いてね。';
   $('keyForm').hidden=has;$('bKeyEdit').hidden=!has;
-  for(const id of ['bCreate','bJoin','bSolo'])$(id).disabled=!has;
+  for(const id of ['bCreate','bJoin','bSolo','bSoloQ'])$(id).disabled=!has;
 }
 $('bKey').onclick=()=>{const v=$('keyIn').value.trim();if(!/^[A-Za-z0-9_\-]{20,80}$/.test(v)){$('keyState').innerHTML='<span class="ng">キーの形がちがうみたい。もう一度コピーしてみてね</span>';return}KEY=v;store.set('dk.key',v);$('keyIn').value='';gReady=null;renderKey()};
 $('bKeyEdit').onclick=()=>{$('keyForm').hidden=false;$('bKeyEdit').hidden=true};
@@ -411,7 +413,9 @@ function pushG(){if(G.code!=='solo')store.set('dk.hostG',{G,at:Date.now()});T.se
 
 /* ---------- host control ---------- */
 async function startGame(){
-  if(!isHost||generating)return;generating=true;
+  if(!isHost||generating)return;
+  if(G&&G.mode==='quiz'&&window.DKQ)return DKQ.start();
+  generating=true;
   show('game');$('loading').textContent='場所をさがしてるよ… 0/'+G.n;$('loading').classList.add('on');
   try{await loadGoogle()}catch(e){$('loading').innerHTML='Googleマップを読み込めなかったよ。電波を確認してね。<br><br><button id="bLB">もどる</button>';const b=$('bLB');if(b)b.onclick=()=>{$('loading').classList.remove('on');generating=false;G.code==='solo'?leaveAll():show('lobby')};return}
   ensureMaps();
@@ -445,6 +449,7 @@ function fixColor(){if(!T||T.kind!=='room')return;const ps=players();const mine=
 function render(){
   const ps=players();
   if(!G||G.ph==='lobby'||!G.gid){if(T&&T.kind==='room'){renderLobby(ps);if($('game').classList.contains('on')&&!generating||$('final').classList.contains('on'))show('lobby')}return}
+  if(G.mode==='quiz'&&window.DKQ){DKQ.render(ps);return}
   if(G.ph==='end'){renderFinal();return}
   if(!window.google||!google.maps||!google.maps.Map){show('game');$('loading').textContent='Googleマップを読み込み中…';$('loading').classList.add('on');loadGoogle().then(()=>{$('loading').classList.remove('on');render()},()=>{$('loading').textContent='Googleマップを読み込めなかったよ';});return}
   ensureMaps();
@@ -462,6 +467,7 @@ function renderLobby(ps){
   $('modeHelp').textContent=g.mode==='coop'?'協力：おたがいのピンがリアルタイムで見える。近いほうのピンがチームの点になるよ。':'対戦：相手のピンは結果が出るまで見えない。合計点が高いほうの勝ち。';
   document.querySelectorAll('#setCard button').forEach(b=>b.disabled=!isHost);
   $('bStart').hidden=!isHost;
+  if(window.DKQ)DKQ.lobby(g);
   $('lobbyNote').textContent=!G?(curKey?'ホストの接続が切れたみたい。戻ってくるのを待ってるよ（ゲームの続きから再開するよ）':'ホストを待ってるよ…'):isHost?(ps.length<2?'相手が入るのを待ってるよ（ひとりでも始められる）':`${ps.length}人そろったよ！`):'ホストがスタートするのを待ってるよ';
 }
 function newRound(key){
@@ -572,6 +578,13 @@ function stampCheck(){
   for(const p of players()){const st=p.st;if(!st||!STAMPS.includes(st.e))continue;if(lastStampSeen[p.id]===st.t)continue;const first=lastStampSeen[p.id]===undefined;lastStampSeen[p.id]=st.t;if(first&&Date.now()-st.t>5000)continue;
     const d=document.createElement('div');d.textContent=`${p.nm}：${st.e}`;d.style.borderLeft=`6px solid ${p.col}`;$('bubble').appendChild(d);setTimeout(()=>d.remove(),2600)}
 }
+
+/* ---------- quiz mode (quiz.js) ---------- */
+function soloStart(mode){needName();myCode=null;isHost=true;T=soloTransport();T.on(onState);G={code:'solo',gid:'',mode,region:'world',move:'move',n:5,timer:0,ph:'lobby',r:0,locs:[]};T.setP({nm:me.nm,col:me.col,host:true,G});startGame()}
+$('bSoloQ').onclick=()=>soloStart('quiz');
+window.DK={$,esc,show,players,loadGoogle,km,AREAS,regionName,clampName,okCol,leaveAll,
+  get T(){return T},get G(){return G},get isHost(){return isHost},
+  setG(g){G=g;pushG()}};
 
 setInterval(()=>{if(T&&T.kind==='room')onState()},3000);
 renderRejoin();
