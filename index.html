@@ -96,6 +96,7 @@ td:first-child,th:first-child{text-align:left}
 th{color:var(--sub);font-size:13px}
 .net{position:fixed;left:50%;top:calc(52px + env(safe-area-inset-top));transform:translateX(-50%);z-index:20;background:#d23b1f;color:#fff;font-weight:800;font-size:14px;padding:6px 14px;border-radius:999px;box-shadow:0 3px 12px rgba(0,0,0,.3);display:none;white-space:nowrap}
 .net.on{display:block}
+.take{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:21;background:#1f6fd2;color:#fff;font-weight:800;font-size:14px;padding:10px 16px;border-radius:999px;border:0;box-shadow:0 3px 12px rgba(0,0,0,.3);white-space:nowrap}
 .loading{position:absolute;inset:0;display:none;place-items:center;background:rgba(16,32,43,.86);color:#fff;font-weight:800;z-index:9;text-align:center;padding:20px}
 .loading.on{display:grid}
 @media (orientation:landscape) and (min-width:760px){.stage{flex-direction:row}.mapbox{border-top:0;border-left:3px solid var(--card)}}
@@ -198,6 +199,7 @@ th{color:var(--sub);font-size:13px}
 </section>
 
 <div class="net" id="net" role="status">接続が切れたよ。つなぎ直してる…</div>
+<button class="take" id="bTake" hidden>ホストが戻らないから、代わりに進める</button>
 <section id="final" class="screen scroll"><div class="wrap" id="finalBody"></div></section>
 
 <script src="mqtt.min.js"></script>
@@ -338,37 +340,72 @@ function soloTransport(){
   let p={};const fns=[];
   return {kind:'solo',pid:'me',setP(patch){Object.assign(p,patch);for(const k in patch)if(patch[k]===null)delete p[k];fns.forEach(f=>f())},peers(){return [{id:'me',me:true,p}]},on(f){fns.push(f)},leave(){},broker:''};
 }
+/* 裏に回した・電波が切れた人を、すぐには退室扱いにしない時間（ミリ秒） */
+const GRACE=90000,AWAY_AFTER=25000;
 function mqttTransport(code){
   return new Promise((resolve)=>{
-    const pid=(()=>{const k='dk.pid.'+code;let v=store.get(k,'');if(!/^[a-z0-9]{10}$/.test(v)){v=rid(10);store.set(k,v)}return v})(),base=TOPIC+code+'/',fns=[],others={};let p={app:'dk1'},client=null,bi=0,pubT=null,hb=null,done=false;
+    const pid=(()=>{const k='dk.pid.'+code;let v=store.get(k,'');if(!/^[a-z0-9]{10}$/.test(v)){v=rid(10);store.set(k,v)}return v})(),base=TOPIC+code+'/',fns=[],others={};let p={app:'dk1'},client=null,bi=0,pubT=null,hb=null,done=false,lastRx=0,hiddenAt=0,closed=false,probeT=null;
     const fire=()=>fns.forEach(f=>f());
     const tr={kind:'room',pid,broker:'',
       setP(patch){Object.assign(p,patch);for(const k in patch)if(patch[k]===null)delete p[k];clearTimeout(pubT);pubT=setTimeout(pub,120);fire()},
-      peers(){const now=Date.now();const out=[{id:pid,me:true,p}];for(const id in others){const o=others[id];if(now-o.at<35000)out.push({id,me:false,p:o.p})}return out},
+      peers(){const now=Date.now();const out=[{id:pid,me:true,p}];for(const id in others){const o=others[id];if(now-o.at<GRACE)out.push({id,me:false,p:o.p,away:!!(o.gone||o.p.away||now-o.at>AWAY_AFTER)})}return out},
       on(f){fns.push(f)},
-      leave(){clearInterval(hb);if(client){try{client.publish(base+'p/'+pid,'',{retain:true,qos:1},()=>client.end(true))}catch(e){}setTimeout(()=>{try{client.end(true)}catch(e){}},800)}},
-      connected(){return !!(client&&client.connected)}};
+      leave(){closed=true;clearInterval(hb);clearTimeout(probeT);document.removeEventListener('visibilitychange',onVis);removeEventListener('pageshow',onShow);removeEventListener('focus',onShow);removeEventListener('online',onShow);
+        if(client){const c=client;try{c.publish(base+'p/'+pid,JSON.stringify({app:'dk1',bye:1,ts:Date.now()}),{qos:0});c.publish(base+'p/'+pid,'',{retain:true,qos:1},()=>c.end(true))}catch(e){}setTimeout(()=>{try{c.end(true)}catch(e){}},800)}},
+      connected(){return !!(client&&client.connected)},
+      resumedAt:0,room:null,
+      // 部屋の情報（だれがホストか・ゲームの状態）。ブローカーに残しておくので、ホストが抜けても消えない
+      setRoom(r){tr.room=Object.assign({app:'dk1'},r,{ts:Math.max(Date.now(),(tr.room&&+tr.room.ts||0)+1)});tr.myTs=tr.room.ts;if(client&&client.connected)client.publish(base+'room',JSON.stringify(tr.room),{retain:true,qos:1});fire()},
+      _dbg(){return {others:JSON.parse(JSON.stringify(others)),lastRx,conn:!!(client&&client.connected),p}}};
     function pub(){if(client&&client.connected)client.publish(base+'p/'+pid,JSON.stringify(Object.assign({},p,{ts:Date.now()})),{retain:true,qos:1})}
     function connect(){
+      if(closed)return;
       const url=BROKERS[bi];tr.broker=url.replace(/^wss?:\/\//,'').split(/[:/]/)[0];
-      client=mqtt.connect(url,{clientId:'dk_'+pid+'_'+rid(4),clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:7000,will:{topic:base+'p/'+pid,payload:'',retain:true,qos:1}});
-      const failT=setTimeout(()=>{if(!client.connected&&bi<BROKERS.length-1){client.end(true);bi++;connect()}},8000);
-      client.on('connect',()=>{clearTimeout(failT);client.subscribe(base+'p/+',{qos:1});pub();if(!done){done=true;resolve(tr)}fire()});
-      client.on('message',(t,msg,pk)=>{
+      const c=mqtt.connect(url,{clientId:'dk_'+pid+'_'+rid(4),clean:true,keepalive:20,reconnectPeriod:1000,connectTimeout:7000,will:{topic:base+'p/'+pid,payload:'',retain:true,qos:1}});
+      client=c;
+      const failT=setTimeout(()=>{if(c===client&&!c.connected&&bi<BROKERS.length-1){c.end(true);bi++;connect()}},8000);
+      c.on('packetreceive',()=>{if(c===client)lastRx=Date.now()});
+      c.on('connect',()=>{if(c!==client)return;clearTimeout(failT);lastRx=Date.now();c.subscribe([base+'p/+',base+'room'],{qos:1});pub();if(tr.room&&tr.room.owner===pid)c.publish(base+'room',JSON.stringify(tr.room),{retain:true,qos:1});if(!done){done=true;resolve(tr)}fire()});
+      c.on('message',(t,msg,pk)=>{
+        if(c!==client)return;
+        if(t===base+'room'){try{const r=JSON.parse(msg.toString()||'null');if(r&&r.app==='dk1'&&typeof r.owner==='string'&&Date.now()-(+r.ts||0)<RECENT&&(!tr.room||(+r.ts||0)>=(+tr.room.ts||0))){tr.room=r;fire()}}catch(e){}return}
         const id=t.slice((base+'p/').length);if(!id||id===pid)return;
-        const s=msg.toString();if(!s){delete others[id];fire();return}
-        try{const o=JSON.parse(s);if(!o||o.app!=='dk1')return;if(pk&&pk.retain&&Date.now()-(+o.ts||0)>90000)return;others[id]={p:o,at:Date.now()};fire()}catch(e){}
+        const s=msg.toString();
+        if(!s){if(others[id]){others[id].gone=true;fire()}return}  // 回線切れ（遺言）や片付けは、猶予のあいだ残す
+        try{const o=JSON.parse(s);if(!o||o.app!=='dk1')return;
+          if(o.bye){delete others[id];fire();return}  // 「ホームにもどる」での退室はすぐ消す
+          if(pk&&pk.retain&&Date.now()-(+o.ts||0)>GRACE)return;others[id]={p:o,at:Date.now()};fire()}catch(e){}
       });
-      client.on('close',fire);client.on('offline',fire);client.on('reconnect',fire);
+      c.on('close',fire);c.on('offline',fire);c.on('reconnect',fire);
     }
-    hb=setInterval(pub,10000);
+    // つなぎ直しを待たずに、新しい接続を作る
+    function reconnectNow(){if(closed)return;clearTimeout(probeT);const old=client;client=null;try{old&&old.end(true)}catch(e){}tr.resumedAt=Date.now();connect();fire()}
+    // 画面に戻ったとき：切れていればすぐつなぎ直す。つながって見えても、返事がなければ死んだ接続とみなす
+    function resume(){
+      if(closed)return;
+      const away=hiddenAt?Date.now()-hiddenAt:0;hiddenAt=0;
+      if(away>0)for(const id in others)others[id].at+=away;  // 自分が止まっていた時間で相手を古くしない
+      tr.resumedAt=Date.now();
+      if(p.away){delete p.away}
+      if(!client||!client.connected){reconnectNow();return}
+      const t0=Date.now();pub();
+      clearTimeout(probeT);probeT=setTimeout(()=>{if(lastRx<t0)reconnectNow()},1500);
+      fire();
+    }
+    function onVis(){if(document.visibilityState==='hidden'){hiddenAt=Date.now();p.away=1;pub()}else resume()}
+    function onShow(){if(document.visibilityState!=='hidden'&&(hiddenAt||!client||!client.connected||Date.now()-lastRx>25000))resume()}
+    document.addEventListener('visibilitychange',onVis);addEventListener('pageshow',onShow);addEventListener('focus',onShow);addEventListener('online',onShow);
+    // 見張り：ページが止められていた（時計が飛んだ）・返事が長く来ない ときも、戻ったとみなしてつなぎ直す
+    let tick=Date.now(),n5=0;
+    hb=setInterval(()=>{const now=Date.now(),gap=now-tick;tick=now;if(closed)return;n5++;
+      if(document.visibilityState!=='hidden'&&(gap>15000||(client&&client.connected&&now-lastRx>45000)))resume();else if(n5%2===0)pub()},5000);
     connect();
     setTimeout(()=>{if(!done){done=true;resolve(tr)}},17000);
   });
 }
 function players(){
   if(!T)return [];
-  return T.peers().filter(x=>x.p&&(x.me||x.p.nm)).map(x=>({id:x.id,me:x.me,nm:clampName(x.p.nm)||'だれか',col:okCol(x.p.col),host:!!x.p.host,g:x.p.g,G:x.p.G,st:x.p.st})).sort((a,b)=>(b.host-a.host)||(a.id<b.id?-1:1));
+  return T.peers().filter(x=>x.p&&(x.me||x.p.nm)).map(x=>({id:x.id,me:x.me,nm:clampName(x.p.nm)||'だれか',col:okCol(x.p.col),host:!!x.p.host,away:!!x.away,g:x.p.g,G:x.p.G,st:x.p.st})).sort((a,b)=>(b.host-a.host)||(a.id<b.id?-1:1));
 }
 function hostPlayer(){const hs=players().filter(p=>p.host&&p.G&&typeof p.G==='object');return hs.find(p=>p.me)||hs[0]||null}
 
@@ -380,23 +417,28 @@ async function enterRoom(code,asHost){
   T=await mqttTransport(code);
   if(!T.connected()){$('homeNote').textContent='オンラインにつながらなかったよ。電波のいいところでもう一度ためしてね。';T.leave();T=null;return}
   $('homeNote').textContent='';
+  // 部屋の情報（ホストがだれか）が届くのを少しだけ待つ
+  if(!asHost||asHost!=='new')await new Promise(r=>{const t0=Date.now();const iv=setInterval(()=>{if(T.room||Date.now()-t0>1500){clearInterval(iv);r()}},50)});
+  const room=T.room;
+  if(room){asHost=room.owner===T.pid||room.orig===T.pid}else if(asHost==='new')asHost=true;
+  isHost=!!asHost;
   T.on(onState);
-  const base={nm:me.nm,col:me.col,host:asHost};
-  if(asHost){const saved=savedHostG(code);G=saved||{code,gid:'',mode:store.get('dk.mode','vs'),region:store.get('dk.region','world'),move:store.get('dk.move','move'),n:store.get('dk.n',5),timer:store.get('dk.timer',0),ph:'lobby',r:0,locs:[],res:{}};base.G=G}
+  const base={nm:me.nm,col:me.col,host:isHost};
+  if(isHost){const saved=room&&room.G&&room.G.code===code?room.G:savedHostG(code);G=saved||{code,gid:'',mode:store.get('dk.mode','vs'),region:store.get('dk.region','world'),move:store.get('dk.move','move'),n:store.get('dk.n',5),timer:store.get('dk.timer',0),ph:'lobby',r:0,locs:[],res:{}};base.G=G}
   const myg=store.get('dk.myg',null);if(myg&&myg.code===code&&myg.g)base.g=myg.g;
-  store.set('dk.last',{code,at:Date.now(),host:asHost});
-  T.setP(base);
+  store.set('dk.last',{code,at:Date.now(),host:isHost});
+  T.setP(base);if(isHost)T.setRoom({owner:T.pid,G});
   $('codeShow').textContent=code;
   history.replaceState(null,'',location.pathname+'?room='+code);
   show('lobby');onState();
 }
-$('bCreate').onclick=()=>{let c='';for(let i=0;i<4;i++)c+=CODE_CH[Math.floor(Math.random()*CODE_CH.length)];enterRoom(c,true)};
+$('bCreate').onclick=()=>{let c='';for(let i=0;i<4;i++)c+=CODE_CH[Math.floor(Math.random()*CODE_CH.length)];enterRoom(c,'new')};
 $('bJoin').onclick=()=>{const c=$('code').value.toUpperCase();if(c.length!==4){$('homeNote').textContent='コードは4文字だよ';return}enterRoom(c,!!savedHostG(c))};
 function lastRoom(){const v=store.get('dk.last',null);return v&&/^[A-Z]{4}$/.test(v.code)&&Date.now()-(v.at||0)<RECENT?v:null}
 function renderRejoin(){const v=lastRoom();$('rejoinCard').hidden=!(v&&KEY);if(v)$('rejoinCode').textContent=v.code}
 $('bRejoin').onclick=()=>{const v=lastRoom();if(v)enterRoom(v.code,!!savedHostG(v.code))};
 $('bSolo').onclick=async()=>{needName();myCode=null;isHost=true;T=soloTransport();T.on(onState);G={code:'solo',gid:'',mode:'solo',region:'world',move:'move',n:5,timer:0,ph:'lobby',r:0,locs:[]};T.setP({nm:me.nm,col:me.col,host:true,G});startGame()};
-function leaveAll(){store.set('dk.last',null);store.set('dk.myg',null);if(T)T.leave();T=null;G=null;myCode=null;isHost=false;curKey='';stopTimer();history.replaceState(null,'',location.pathname);show('home');renderRejoin()}
+function leaveAll(){$('bTake').hidden=true;hostGoneSince=0;store.set('dk.last',null);store.set('dk.myg',null);if(T)T.leave();T=null;G=null;myCode=null;isHost=false;curKey='';stopTimer();history.replaceState(null,'',location.pathname);show('home');renderRejoin()}
 $('bLeave1').onclick=leaveAll;
 $('bInvite').onclick=()=>{
   const url=location.origin+location.pathname+'?room='+myCode+'&k='+encodeURIComponent(KEY);
@@ -409,7 +451,7 @@ function fallbackCopy(t,cb){const ta=document.createElement('textarea');ta.value
 function setChips(el,val){[...el.children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===String(val))))}
 function chip(el,key,cast){el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!isHost||!G||G.ph!=='lobby')return;G=Object.assign({},G,{[key]:cast(b.dataset.v)});store.set('dk.'+key,G[key]);pushG()})}
 chip($('cMode'),'mode',String);chip($('cRegion'),'region',String);chip($('cArea'),'region',String);chip($('cMove'),'move',String);chip($('cRounds'),'n',Number);chip($('cTimer'),'timer',Number);
-function pushG(){if(G.code!=='solo')store.set('dk.hostG',{G,at:Date.now()});T.setP({G})}
+function pushG(){if(G.code!=='solo'){store.set('dk.hostG',{G,at:Date.now()});if(T.setRoom){const r=T.room;T.setRoom({owner:T.pid,orig:r&&r.owner===T.pid?r.orig:undefined,G})}}T.setP({G})}
 
 /* ---------- host control ---------- */
 async function startGame(){
@@ -438,13 +480,33 @@ function hostNext(){if(!isHost||!G)return;G=Object.assign({},G,G.r+1>=G.locs.len
 /* ---------- sync ---------- */
 function onState(){
   if(!T)return;
-  const hp=hostPlayer();
-  if(hp&&!hp.me&&isHost){const mine=players().find(p=>p.me);if(mine&&hp.id<mine.id){isHost=false;T.setP({host:false,G:null})}}
-  if(!isHost){const ng=hp?hp.G:null;G=ng}else hostTick();
+  const room=T.room;
+  if(room){
+    // ホストは「部屋の情報に書かれた人」だけ。代わりに進めてもらっていた間に本人が戻ったら、本人に返す
+    if(room.orig===T.pid&&room.owner!==T.pid){isHost=true;G=room.G||G;T.setRoom({owner:T.pid,G});T.setP({host:true,G})}
+    else if(isHost&&room.owner!==T.pid){isHost=false;T.setP({host:false,G:null})}
+    else if(!isHost&&room.owner===T.pid){isHost=true;G=room.G||G;T.setP({host:true,G})}
+    // 同じ人が別のタブでも開いていたら、新しいほうの進み具合に合わせる
+    else if(isHost&&room.G&&(+room.ts||0)>(T.myTs||0)){G=room.G;T.myTs=+room.ts;T.setP({G});if(G.code!=='solo')store.set('dk.hostG',{G,at:Date.now()})}
+  }
+  if(!isHost){const hp=hostPlayer();G=room&&room.G?room.G:hp?hp.G:null}else hostTick();
+  takeCheck(room);
   fixColor();
-  $('net').classList.toggle('on',!!(T.kind==='room'&&!T.connected()&&!$('home').classList.contains('on')));
   stampCheck();render();
 }
+/* ホストがしばらく戻らないときだけ、ほかの人が代わりに進められる（本人が戻ったら自動で返す） */
+let hostGoneSince=0;
+function takeCheck(room){
+  const b=$('bTake');let show=false;
+  if(T&&T.kind==='room'&&!isHost&&!$('home').classList.contains('on')){
+    const hp=hostPlayer();const owner=room?room.owner:hp&&hp.id;const op=owner&&players().find(p=>p.id===owner);
+    const g=room&&room.G?room.G:hp&&hp.G;const missing=!op||op.away;
+    if(missing&&g&&T.connected()){if(!hostGoneSince)hostGoneSince=Date.now();show=Date.now()-hostGoneSince>30000}else hostGoneSince=0;
+  }else hostGoneSince=0;
+  b.hidden=!show;
+}
+$('bTake').onclick=()=>{if(!T||isHost)return;const room=T.room,hp=hostPlayer();const g=room&&room.G?room.G:hp&&hp.G;if(!g)return;
+  isHost=true;G=g;T.setRoom({owner:T.pid,orig:room?(room.orig||room.owner):hp&&hp.id,G});T.setP({host:true,G});store.set('dk.hostG',{G,at:Date.now()});$('bTake').hidden=true;hostGoneSince=0;render()};
 function fixColor(){if(!T||T.kind!=='room')return;const ps=players();const mine=ps.find(p=>p.me);if(!mine)return;const clash=ps.some(p=>!p.me&&p.col===me.col&&(p.host||p.id<mine.id));if(!clash)return;const used=ps.filter(p=>!p.me).map(p=>p.col);const c=COLORS.find(x=>!used.includes(x));if(!c)return;me.col=c;[...$('sw').children].forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.c===c)));T.setP({col:c})}
 function render(){
   const ps=players();
@@ -460,7 +522,7 @@ function render(){
   if(G.ph==='reveal')renderReveal(ps,key);else renderPlay(ps);
 }
 function renderLobby(ps){
-  $('plist').innerHTML=ps.map(p=>`<li><span class="dot" style="background:${p.col}"></span><span>${esc(p.nm)}</span>${p.host?'<span class="you">ホスト</span>':''}${p.me?'<span class="you">（あなた）</span>':''}</li>`).join('');
+  $('plist').innerHTML=ps.map(p=>`<li><span class="dot" style="background:${p.col}"></span><span>${esc(p.nm)}</span>${p.host?'<span class="you">ホスト</span>':''}${p.me?'<span class="you">（あなた）</span>':''}${p.away?'<span class="you">（通信待ち）</span>':''}</li>`).join('');
   $('netNote').textContent=T&&T.broker?(T.connected()?'オンライン接続中':'再接続中…'):'';
   const g=G||{mode:'vs',region:'world',move:'move',n:5,timer:0};
   setChips($('cMode'),g.mode);setChips($('cRegion'),g.region);setChips($('cArea'),g.region);setChips($('cMove'),g.move);setChips($('cRounds'),g.n);setChips($('cTimer'),g.timer);
@@ -504,6 +566,7 @@ function renderPlay(ps){
   const w=$('waitmsg');
   if(locked){const left=ps.filter(p=>!(inRound(p)&&p.g.lk));w.textContent=left.length?`${left.map(p=>p.nm).join('、')} を待ってるよ…`:'結果を出してるよ…';w.style.display='block'}
   else{const d=others.filter(p=>inRound(p)&&p.g.lk);w.textContent=d.length?`${d.map(p=>p.nm).join('、')} は決めたよ！`:'';w.style.display=d.length?'block':'none'}
+  {const aw=others.filter(p=>p.away);if(aw.length){w.textContent=`${aw.map(p=>p.nm).join('、')} の通信を待ってるよ…`;w.style.display='block'}}
   $('bGuess').hidden=locked;
 }
 $('bGuess').onclick=()=>{if(guess&&!locked&&G)lockIn()};
@@ -587,6 +650,11 @@ window.DK={$,esc,show,players,loadGoogle,km,AREAS,regionName,clampName,okCol,lea
   setG(g){G=g;pushG()}};
 
 setInterval(()=>{if(T&&T.kind==='room')onState()},3000);
+/* 切断の表示は、つながらない状態が3秒以上続いたときだけ */
+let downSince=0;
+setInterval(()=>{const room=T&&T.kind==='room'&&!$('home').classList.contains('on');const down=room&&document.visibilityState!=='hidden'&&!T.connected();
+  if(!down){downSince=0}else if(!downSince||(T.resumedAt&&T.resumedAt>downSince)){downSince=Math.max(Date.now(),T.resumedAt||0)}
+  $('net').classList.toggle('on',!!(down&&downSince&&Date.now()-downSince>3000))},500);
 renderRejoin();
 {const v=lastRoom();if(v&&KEY&&$('code').value===v.code&&me.nm){enterRoom(v.code,!!savedHostG(v.code))}
 else if($('code').value&&KEY)$('homeNote').textContent='招待リンクから来たね。なまえを入れて「入る」を押してね。';
